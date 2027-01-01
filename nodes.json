@@ -3,7 +3,7 @@
   "version": 1,
   "kind": "directory",
   "seed": "hjgpdipiedartwqgrzjnwluwieyrvdioaimvds7fdnigajjvw2xy4cid.onion",
-  "updated": 1798770182.8314831,
+  "updated": 1798771206.8884296,
   "nodes": [
     {
       "name": "onionpost",
@@ -13,20 +13,9 @@
       "fed_key": "WBTb52WsdK8VWvMHqxg5R3hqHjOjW+XVDQq0sG7c/YU=",
       "smtp_port": 25,
       "policy": "open",
-      "verified_at": 1798770182.832566,
+      "verified_at": 1798771206.8896656,
       "status": "ok",
       "seed": true
-    },
-    {
-      "name": "洋葱小邮",
-      "domain": "onionpick",
-      "onion": "jz3ws5cqqfnwik4aqdim326yddwvnfwnnmpjsriyudxm5tycn2lcg7id.onion",
-      "key_id": "4e6acd28cd1b0c8e",
-      "fed_key": "ukuUTOlYkUW5/F+Ses8zq6UNeMzVIUOHS1+TF4ep4uY=",
-      "smtp_port": 25,
-      "policy": "open",
-      "verified_at": 1798770015.2317474,
-      "status": "ok"
     }
   ]
 }

@@ -1,0 +1,32 @@
+{
+  "protocol": "onionpost-federation",
+  "version": 1,
+  "kind": "directory",
+  "seed": "hjgpdipiedartwqgrzjnwluwieyrvdioaimvds7fdnigajjvw2xy4cid.onion",
+  "updated": 1798775407.652928,
+  "nodes": [
+    {
+      "name": "onionpost",
+      "domain": "onionpost",
+      "onion": "hjgpdipiedartwqgrzjnwluwieyrvdioaimvds7fdnigajjvw2xy4cid.onion",
+      "key_id": "f56fb8390da5eb6f",
+      "fed_key": "WBTb52WsdK8VWvMHqxg5R3hqHjOjW+XVDQq0sG7c/YU=",
+      "smtp_port": 25,
+      "policy": "open",
+      "verified_at": 1798775407.6554096,
+      "status": "ok",
+      "seed": true
+    },
+    {
+      "name": "蓝色信封",
+      "domain": "bluemails",
+      "onion": "lm4iefzms6bqr5kembc4s3yebick453m4eoo22k2qd4w2i7gu3edprqd.onion",
+      "key_id": "72baf2d2ec32de19",
+      "fed_key": "a/7R4onLo8b9OjIPUIqIDXnQqsFaQEZwYxdnRNzfXEk=",
+      "smtp_port": 25,
+      "policy": "open",
+      "verified_at": 1798775184.799518,
+      "status": "ok"
+    }
+  ]
+}

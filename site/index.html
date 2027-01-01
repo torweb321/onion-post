@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="zh-CN" data-lang="zh">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>洋葱驿站 Onion Post — 旧手机也能跑的联邦匿名邮件</title>
+  <meta name="description" content="洋葱驿站 Onion Post 是自托管的 Tor v3 匿名邮件系统，支持联邦收发、种子目录、OpenPGP 和旧安卓手机 Termux 一键安装。">
+  <meta name="theme-color" content="#070a12">
+  <meta property="og:title" content="洋葱驿站 Onion Post">
+  <meta property="og:description" content="把旧手机变成一座匿名联邦邮局。">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23070a12'/%3E%3Crect x='12' y='2' width='8' height='4' fill='%237ef29b'/%3E%3Crect x='8' y='6' width='16' height='4' fill='%237ef29b'/%3E%3Crect x='4' y='10' width='24' height='16' fill='%237ef29b'/%3E%3Crect x='8' y='26' width='16' height='4' fill='%237ef29b'/%3E%3Crect x='14' y='8' width='4' height='16' fill='%23ffcc44'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body id="top">
+  <a class="skip-link" href="#main" data-i18n="a11y.skip">跳到主要内容</a>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="#top" aria-label="Onion Post">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="32" height="32" shape-rendering="crispEdges">
+            <rect x="12" y="2" width="8" height="4" fill="currentColor"/>
+            <rect x="8" y="6" width="16" height="4" fill="currentColor"/>
+            <rect x="4" y="10" width="24" height="16" fill="currentColor"/>
+            <rect x="8" y="26" width="16" height="4" fill="currentColor"/>
+            <rect x="10" y="12" width="4" height="12" fill="#070a12" opacity=".45"/>
+            <rect x="18" y="12" width="4" height="12" fill="#070a12" opacity=".45"/>
+            <rect x="14" y="8" width="4" height="16" fill="#ffcc44"/>
+          </svg>
+        </span>
+        <span class="brand-text">
+          <strong data-i18n="brand.name">洋葱驿站</strong>
+          <small data-i18n="brand.sub">匿名联邦邮局</small>
+        </span>
+      </a>
+
+      <button class="nav-toggle" id="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-links" data-i18n-aria="nav.menu" aria-label="菜单">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </button>
+
+      <nav class="nav-links" id="nav-links" aria-label="主导航" data-i18n-aria="nav.main">
+        <a href="#features" data-i18n="nav.features">功能</a>
+        <a href="#how" data-i18n="nav.how">原理</a>
+        <a href="#install" data-i18n="nav.install">安装</a>
+        <a href="#nodes" data-i18n="nav.nodes">节点</a>
+        <a href="#docs" data-i18n="nav.docs">文档</a>
+        <a href="#security" data-i18n="nav.security">安全</a>
+        <a class="nav-github" href="https://github.com/torweb321/onion-post" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M12 .7a11.3 11.3 0 0 0-3.57 22.02c.56.1.77-.24.77-.54v-2.1c-3.13.68-3.79-1.33-3.79-1.33-.51-1.3-1.25-1.65-1.25-1.65-1.02-.7.08-.69.08-.69 1.13.08 1.72 1.16 1.72 1.16 1 1.72 2.63 1.22 3.27.93.1-.73.39-1.22.71-1.5-2.5-.28-5.13-1.25-5.13-5.56 0-1.23.44-2.23 1.16-3.02-.12-.28-.5-1.43.11-2.98 0 0 .95-.3 3.1 1.15a10.8 10.8 0 0 1 5.64 0c2.15-1.45 3.1-1.15 3.1-1.15.61 1.55.23 2.7.11 2.98.72.79 1.16 1.79 1.16 3.02 0 4.32-2.63 5.28-5.14 5.55.4.35.76 1.03.76 2.08v3.09c0 .3.2.65.78.54A11.3 11.3 0 0 0 12 .7Z"/></svg>
+          <span data-i18n="nav.github">GitHub</span>
+        </a>
+        <button class="lang-btn" id="lang-btn" type="button" aria-label="切换语言">EN</button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow"><span class="dot" aria-hidden="true"></span><span data-i18n="hero.badge">Tor v3 · 联邦协议 v1 · 自托管</span></p>
+          <h1>
+            <span data-i18n="hero.title1">把旧手机变成一座</span>
+            <span class="accent" data-i18n="hero.title2">匿名邮局</span>
+          </h1>
+          <p class="lede" data-i18n="hero.lede">洋葱驿站（Onion Post）是自托管的 Tor v3 匿名邮件系统：跑在旧安卓手机的 Termux 或任意 Linux 设备上，不需要公网 IP、域名或第三方 Python 依赖，支持多节点联邦收发与种子目录自动发现。</p>
+          <div class="hero-cta">
+            <a class="btn primary" href="#install"><span data-i18n="hero.cta.install">开始安装</span><span aria-hidden="true">→</span></a>
+            <a class="btn ghost" href="https://github.com/torweb321/onion-post" target="_blank" rel="noopener">
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 .7a11.3 11.3 0 0 0-3.57 22.02c.56.1.77-.24.77-.54v-2.1c-3.13.68-3.79-1.33-3.79-1.33-.51-1.3-1.25-1.65-1.25-1.65-1.02-.7.08-.69.08-.69 1.13.08 1.72 1.16 1.72 1.16 1 1.72 2.63 1.22 3.27.93.1-.73.39-1.22.71-1.5-2.5-.28-5.13-1.25-5.13-5.56 0-1.23.44-2.23 1.16-3.02-.12-.28-.5-1.43.11-2.98 0 0 .95-.3 3.1 1.15a10.8 10.8 0 0 1 5.64 0c2.15-1.45 3.1-1.15 3.1-1.15.61 1.55.23 2.7.11 2.98.72.79 1.16 1.79 1.16 3.02 0 4.32-2.63 5.28-5.14 5.55.4.35.76 1.03.76 2.08v3.09c0 .3.2.65.78.54A11.3 11.3 0 0 0 12 .7Z"/></svg>
+              <span data-i18n="hero.cta.github">查看 GitHub</span>
+            </a>
+          </div>
+          <p class="hero-note" data-i18n="hero.note">MIT 开源 · 无需公网 IP · 旧手机无需 root</p>
+        </div>
+
+        <div class="terminal" role="img" aria-label="Onion Post terminal status preview">
+          <div class="term-bar">
+            <span class="term-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="term-title">onionpost — status</span>
+            <button class="copy-btn term-copy" type="button" data-copy-text="curl -s http://127.0.0.1:8100/_health"><span data-i18n="install.copy">复制</span></button>
+          </div>
+          <pre class="term-body"><code><span class="c-dim">$</span> curl http://127.0.0.1:8100/_health
+<span class="c-ok">ok</span>
+
+<span class="c-dim">$</span> cat .well-known/onionpost.json
+{
+  <span class="c-key">"domain"</span>: <span class="c-str">"onionpost"</span>,
+  <span class="c-key">"onion"</span>: <span class="c-str">"hjgpd...cid.onion"</span>,
+  <span class="c-key">"policy"</span>: <span class="c-str">"open"</span>,
+  <span class="c-key">"version"</span>: <span class="c-num">1</span>
+}
+
+<span class="c-dim">$</span> onionpost peers
+<span id="hero-node-lines"><span class="c-ok">●</span> onionpost  seed  ok
+<span class="c-ok">●</span> bluemails  peer  ok</span><span class="cursor" aria-hidden="true">▌</span></code></pre>
+        </div>
+      </div>
+
+      <div class="wrap">
+        <div class="stats" aria-label="Project facts">
+          <div class="stat">
+            <span class="stat-num" id="stat-nodes">2</span>
+            <span class="stat-label" data-i18n="stats.nodes">公开目录节点</span>
+          </div>
+          <div class="stat">
+            <span class="stat-num">v1</span>
+            <span class="stat-label" data-i18n="stats.protocol">联邦协议版本</span>
+          </div>
+          <div class="stat">
+            <span class="stat-num">0</span>
+            <span class="stat-label" data-i18n="stats.deps">Python 第三方依赖</span>
+          </div>
+          <div class="stat">
+            <span class="stat-num stat-word">Termux</span>
+            <span class="stat-label" data-i18n="stats.mobile">旧手机运行方式</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" class="section">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow" data-i18n="features.eyebrow">能力</p>
+          <h2 data-i18n="features.title">一座邮局，完整能力</h2>
+          <p class="section-lede" data-i18n="features.lede">从匿名注册到跨节点投递，全部跑在自己的设备上。</p>
+        </div>
+        <div class="feature-grid">
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c-4 0-7 4-7 8 0 5 3 9 7 10 4-1 7-5 7-10 0-4-3-8-7-8Z"/><path d="M12 7v10M9 9v8M15 9v8"/></svg></div>
+            <h3 data-i18n="f1.title">匿名隐藏服务</h3>
+            <p data-i18n="f1.desc">Tor v3 隐藏服务，无需公网 IP、域名或端口映射；用户不需要邮箱或手机号。</p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.2"/><circle cx="18" cy="6" r="2.2"/><circle cx="12" cy="18" r="2.2"/><path d="M8 7.2 11 15M16 7.2 13 15M8.2 6h7.6"/></svg></div>
+            <h3 data-i18n="f2.title">联邦协议 v1</h3>
+            <p data-i18n="f2.desc">Ed25519 节点签名、发现文档、入站验签、幂等去重、限速与 open / allowlist 策略。</p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17M3.5 12h17M6 6l12 12M18 6 6 18"/></svg></div>
+            <h3 data-i18n="f3.title">种子目录自动发现</h3>
+            <p data-i18n="f3.desc">新节点自动上报，其他节点自动同步已校验节点；支持用节点私钥签名下架。</p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="m3.5 6.5 8.5 6 8.5-6"/></svg></div>
+            <h3 data-i18n="f4.title">完整邮件协议</h3>
+            <p data-i18n="f4.desc">Web 邮箱 + SMTP / POP3 / IMAP，支持附件、配额、草稿、搜索、归档和垃圾箱，可接 Thunderbird。</p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="8" cy="12" r="4"/><path d="M12 12h9M17 12v3M20 12v2"/></svg></div>
+            <h3 data-i18n="f5.title">OpenPGP 端到端加密</h3>
+            <p data-i18n="f5.desc">浏览器内生成或导入密钥；私钥只留在本地，公钥可跨联邦节点查询。</p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M10 5.5h4M11 18.5h2"/></svg></div>
+            <h3 data-i18n="f6.title">旧手机一键安装</h3>
+            <p data-i18n="f6.desc">Termux 无 root 运行；支持 Snowflake 直连或局域网网桥，自动配置 Tor、看门狗与开机自启。</p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M3 9h18M8 13h8M8 16.5h5"/></svg></div>
+            <h3 data-i18n="f7.title">Web 管理后台</h3>
+            <p data-i18n="f7.desc">用户与配额、投递队列、联邦节点、种子目录、日志、统计和注册开关，全部在 /admin 完成。</p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M7 8h10v4a5 5 0 0 1-10 0V8ZM12 17v4"/></svg></div>
+            <h3 data-i18n="f8.title">接入与运维工具</h3>
+            <p data-i18n="f8.desc">为已有洋葱邮局提供纯标准库联邦适配器；备份、恢复和一键卸载保留源码与密钥。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="how" class="section section-alt">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow" data-i18n="how.eyebrow">工作方式</p>
+          <h2 data-i18n="how.title">联邦邮件怎么走</h2>
+          <p class="section-lede" data-i18n="how.lede">每座邮局都有自己的洋葱地址和节点密钥，通过种子目录互相发现，然后经 Tor 直接投递。</p>
+        </div>
+        <ol class="flow">
+          <li class="flow-step">
+            <span class="step-num">01</span>
+            <h3 data-i18n="how.s1.title">生成身份</h3>
+            <p data-i18n="how.s1.desc">安装时生成 .onion 隐藏服务密钥和 Ed25519 节点密钥；邮件后缀与洋葱地址安装后锁定。</p>
+          </li>
+          <li class="flow-step">
+            <span class="step-num">02</span>
+            <h3 data-i18n="how.s2.title">上报目录</h3>
+            <p data-i18n="how.s2.desc">节点把发现文档上报种子目录；其他节点同步目录并校验每个节点的签名与域名。</p>
+          </li>
+          <li class="flow-step">
+            <span class="step-num">03</span>
+            <h3 data-i18n="how.s3.title">签名投递</h3>
+            <p data-i18n="how.s3.desc">外发邮件经 Tor SMTP 直连对方节点，带节点签名头；入站验签、去重，失败自动重试并生成 DSN。</p>
+          </li>
+          <li class="flow-step">
+            <span class="step-num">04</span>
+            <h3 data-i18n="how.s4.title">扩展接入</h3>
+            <p data-i18n="how.s4.desc">已有洋葱邮局可通过 tools/onionpost-adapter/ 接入联邦，无需替换原来的 MTA。</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="install" class="section">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow" data-i18n="install.eyebrow">开始使用</p>
+          <h2 data-i18n="install.title">三步拥有自己的邮局</h2>
+          <p class="section-lede" data-i18n="install.lede">支持旧安卓手机 Termux（无需 root）、Linux 电脑/服务器、macOS 或 WSL。先准备 bash、python3、tor、curl。</p>
+        </div>
+        <div class="install-grid">
+          <div class="install-steps">
+            <div class="install-step">
+              <h3 data-i18n="install.step1.title">1. 获取项目文件</h3>
+              <p data-i18n="install.step1.desc">安装脚本不会自动下载仓库，先把整个项目目录放到手机或电脑上（不要只复制 install.sh）。</p>
+            </div>
+            <div class="install-step">
+              <h3 data-i18n="install.step2.title">2. 运行安装脚本</h3>
+              <p data-i18n="install.step2.desc">按提示设置域名后缀、显示名、管理员密码和 Tor 接入方式；脚本会生成密钥、配置、启动服务并上报目录。</p>
+              <div class="inline-code">
+                <code>bash install.sh</code>
+                <button class="copy-btn" type="button" data-copy-text="bash install.sh"><span data-i18n="install.copy">复制</span></button>
+              </div>
+            </div>
+            <div class="install-step">
+              <h3 data-i18n="install.step3.title">3. 打开邮箱</h3>
+              <p data-i18n="install.step3.desc">本地访问 http://127.0.0.1:8100，或通过 Tor 打开你的 .onion 地址；管理员可在 /admin 管理用户、队列和联邦节点。</p>
+            </div>
+            <div class="note-box">
+              <div class="note-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 10.5v6M12 7.2v.2"/></svg></div>
+              <div>
+                <h3 data-i18n="install.note.title">关于 ADB 和 USB 调试</h3>
+                <p data-i18n="install.note.text">直接在 Termux 安装不需要 ADB、USB 线或 USB 调试。只有用电脑辅助推送/更新，或使用局域网网桥模式时，才需要 USB + ADB + USB 调试（网桥模式还需要 adb reverse tcp:9001 tcp:9001）。</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="code-card">
+            <div class="code-tabs" role="tablist" aria-label="Install methods">
+              <button class="code-tab active" type="button" role="tab" aria-selected="true" data-tab="clone" data-i18n="install.tabs.clone">Termux 克隆</button>
+              <button class="code-tab" type="button" role="tab" aria-selected="false" data-tab="zip" data-i18n="install.tabs.zip">下载 ZIP</button>
+              <button class="code-tab" type="button" role="tab" aria-selected="false" data-tab="adb" data-i18n="install.tabs.adb">ADB 推送</button>
+            </div>
+            <div class="code-panels">
+              <div class="code-panel active" role="tabpanel" data-panel="clone">
+                <div class="code-block">
+                  <pre><code id="code-clone">pkg install git
+git clone https://github.com/torweb321/onion-post.git ~/onion-post
+cd ~/onion-post
+bash install.sh</code></pre>
+                  <button class="copy-btn" type="button" data-copy-target="#code-clone"><span data-i18n="install.copy">复制</span></button>
+                </div>
+                <p class="code-hint" data-i18n="install.clone.hint">推荐方式：手机能联网时直接在 Termux 里克隆并运行。</p>
+              </div>
+              <div class="code-panel" role="tabpanel" data-panel="zip" hidden>
+                <div class="code-block">
+                  <pre><code id="code-zip">pkg install unzip
+curl -L -o onion-post.zip https://github.com/torweb321/onion-post/archive/refs/heads/main.zip
+unzip onion-post.zip
+cd onion-post-main
+bash install.sh</code></pre>
+                  <button class="copy-btn" type="button" data-copy-target="#code-zip"><span data-i18n="install.copy">复制</span></button>
+                </div>
+                <p class="code-hint" data-i18n="install.zip.hint">手机浏览器下载 ZIP 时，先在 Termux 运行 termux-setup-storage，文件通常在 ~/storage/downloads/。</p>
+              </div>
+              <div class="code-panel" role="tabpanel" data-panel="adb" hidden>
+                <div class="code-block">
+                  <pre><code id="code-adb"># PC：打开手机 USB 调试并连接 USB 后
+adb push onion-post /sdcard/onion-post
+
+# Termux：复制到应用目录并安装
+mkdir -p ~/onion-post
+cp -r /sdcard/onion-post/. ~/onion-post/
+cd ~/onion-post && bash install.sh</code></pre>
+                  <button class="copy-btn" type="button" data-copy-target="#code-adb"><span data-i18n="install.copy">复制</span></button>
+                </div>
+                <p class="code-hint" data-i18n="install.adb.hint">先在手机开发者选项打开 USB 调试，并在弹窗中允许电脑的 ADB 调试。</p>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="install-more"><a id="install-guide-link" href="https://github.com/torweb321/onion-post/blob/main/README_zh.md" target="_blank" rel="noopener" data-i18n="install.docs">查看完整安装说明</a></p>
+      </div>
+    </section>
+
+    <section id="nodes" class="section section-alt">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow" data-i18n="nodes.eyebrow">公共目录</p>
+          <h2 data-i18n="nodes.title">当前公开节点</h2>
+          <p class="section-lede" data-i18n="nodes.lede">以下节点来自仓库的 nodes.json 镜像；种子节点负责目录上报与同步。</p>
+        </div>
+        <div id="nodes-grid" class="nodes-grid" aria-live="polite">
+          <p class="nodes-status" data-i18n="nodes.loading">正在加载节点目录…</p>
+        </div>
+        <p class="nodes-foot">
+          <span id="nodes-updated" class="muted"></span>
+          <a href="nodes.json" target="_blank" rel="noopener" data-i18n="nodes.json">查看 nodes.json</a>
+        </p>
+      </div>
+    </section>
+
+    <section id="docs" class="section">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow" data-i18n="docs.eyebrow">文档</p>
+          <h2 data-i18n="docs.title">安装、协议与接入文档</h2>
+          <p class="section-lede" data-i18n="docs.lede">所有文档都在仓库里，和代码一起维护。</p>
+        </div>
+        <div class="docs-grid">
+          <a class="doc-card" href="https://github.com/torweb321/onion-post/blob/main/README_zh.md" target="_blank" rel="noopener">
+            <span class="doc-tag">README · ZH</span>
+            <h3 data-i18n="docs.readme.zh">中文使用说明</h3>
+            <p data-i18n="docs.readme.desc">安装、配置、日常命令与安全说明。</p>
+            <span class="doc-arrow" aria-hidden="true">↗</span>
+          </a>
+          <a class="doc-card" href="https://github.com/torweb321/onion-post/blob/main/README.md" target="_blank" rel="noopener">
+            <span class="doc-tag">README · EN</span>
+            <h3 data-i18n="docs.readme.en">English README</h3>
+            <p data-i18n="docs.readme.desc">Install, configuration, daily commands and security notes.</p>
+            <span class="doc-arrow" aria-hidden="true">↗</span>
+          </a>
+          <a class="doc-card" href="https://github.com/torweb321/onion-post/blob/main/docs/FEDERATION_zh.md" target="_blank" rel="noopener">
+            <span class="doc-tag">FEDERATION · ZH</span>
+            <h3 data-i18n="docs.fed.zh">联邦协议 v1（中文）</h3>
+            <p data-i18n="docs.fed.desc">签名、发现文档、种子目录与下架协议规范。</p>
+            <span class="doc-arrow" aria-hidden="true">↗</span>
+          </a>
+          <a class="doc-card" href="https://github.com/torweb321/onion-post/blob/main/docs/FEDERATION.md" target="_blank" rel="noopener">
+            <span class="doc-tag">FEDERATION · EN</span>
+            <h3 data-i18n="docs.fed.en">Federation Protocol v1 (English)</h3>
+            <p data-i18n="docs.fed.desc">Specification for signatures, discovery documents, seed directory and delisting.</p>
+            <span class="doc-arrow" aria-hidden="true">↗</span>
+          </a>
+          <a class="doc-card" href="https://github.com/torweb321/onion-post/blob/main/tools/onionpost-adapter/README_zh.md" target="_blank" rel="noopener">
+            <span class="doc-tag">ADAPTER · ZH</span>
+            <h3 data-i18n="docs.adapter.zh">适配器说明（中文）</h3>
+            <p data-i18n="docs.adapter.desc">让已有洋葱邮局接入联邦的纯标准库适配器。</p>
+            <span class="doc-arrow" aria-hidden="true">↗</span>
+          </a>
+          <a class="doc-card" href="https://github.com/torweb321/onion-post/blob/main/tools/onionpost-adapter/README.md" target="_blank" rel="noopener">
+            <span class="doc-tag">ADAPTER · EN</span>
+            <h3 data-i18n="docs.adapter.en">Adapter guide (English)</h3>
+            <p data-i18n="docs.adapter.desc">A pure-stdlib adapter that adds federation to an existing onion mail server.</p>
+            <span class="doc-arrow" aria-hidden="true">↗</span>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <section id="security" class="section section-alt">
+      <div class="wrap security-grid">
+        <div class="security-copy">
+          <p class="eyebrow" data-i18n="security.eyebrow">隐私与安全</p>
+          <h2 data-i18n="security.title">匿名，但不神秘</h2>
+          <p class="section-lede" data-i18n="security.lede">了解它保护什么、不保护什么，比一句“端到端加密”更重要。</p>
+        </div>
+        <div class="security-list">
+          <ul class="check-list">
+            <li data-i18n="security.p1">不需要邮箱或手机号；服务端不保存用户 IP。</li>
+            <li data-i18n="security.p2">OpenPGP 私钥只保存在浏览器本地，服务端只保存公钥。</li>
+            <li data-i18n="security.p3">联邦入站邮件必须通过节点 Ed25519 验签，防止伪造来源。</li>
+            <li data-i18n="security.p4">管理后台校验管理员会话与 CSRF；禁用账号会立即作废旧会话并阻止协议登录。</li>
+            <li data-i18n="security.p5">数据、密钥和备份都在自己的设备上，可随时导出、备份或卸载。</li>
+          </ul>
+          <div class="note-box compact">
+            <div class="note-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 4.5 6v5c0 4.5 3 8.2 7.5 10 4.5-1.8 7.5-5.5 7.5-10V6L12 3Z"/><path d="M12 8v5M12 16v.2"/></svg></div>
+            <div>
+              <h3 data-i18n="security.note.title">请记住</h3>
+              <p data-i18n="security.note.text">Tor 隐藏传输链路，OpenPGP 保护正文；节点运营者仍能看到邮件的发件人、收件人、主题和时间等元数据，请根据威胁模型使用。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="cta-section">
+      <div class="wrap">
+        <div class="cta-panel">
+          <div>
+            <h2 data-i18n="cta.title">把一座邮局装进口袋</h2>
+            <p data-i18n="cta.lede">从一台旧手机开始，加入联邦洋葱邮件网络。</p>
+          </div>
+          <div class="hero-cta">
+            <a class="btn primary" href="#install"><span data-i18n="cta.install">开始安装</span><span aria-hidden="true">→</span></a>
+            <a class="btn ghost" href="https://github.com/torweb321/onion-post" target="_blank" rel="noopener"><span data-i18n="cta.github">GitHub 仓库</span></a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="26" height="26" shape-rendering="crispEdges">
+            <rect x="12" y="2" width="8" height="4" fill="currentColor"/>
+            <rect x="8" y="6" width="16" height="4" fill="currentColor"/>
+            <rect x="4" y="10" width="24" height="16" fill="currentColor"/>
+            <rect x="8" y="26" width="16" height="4" fill="currentColor"/>
+            <rect x="14" y="8" width="4" height="16" fill="#ffcc44"/>
+          </svg>
+        </span>
+        <div>
+          <strong data-i18n="brand.name">洋葱驿站</strong>
+          <p data-i18n="footer.tagline">自托管 Tor v3 匿名邮件 · 联邦协议 · 种子目录</p>
+        </div>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/torweb321/onion-post" target="_blank" rel="noopener">GitHub</a>
+        <a id="footer-docs-link" href="https://github.com/torweb321/onion-post/blob/main/README_zh.md" target="_blank" rel="noopener" data-i18n="footer.docs">文档</a>
+        <a href="https://github.com/torweb321/onion-post/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a>
+        <a href="nodes.json" target="_blank" rel="noopener">nodes.json</a>
+      </div>
+      <p class="footer-note" data-i18n="footer.note">没有追踪脚本，没有外部字体，没有 Cookie。</p>
+    </div>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

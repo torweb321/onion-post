@@ -106,6 +106,9 @@ with open(out, "w", encoding="utf-8") as fh:
     fh.write("\n")
 print(f"已写入 {len(nodes)} 个节点 -> {out}")
 PY
+if [ "$OUT" = "$BASE/nodes.json" ] && [ -d "$BASE/site" ]; then
+  cp "$OUT" "$BASE/site/nodes.json"
+fi
 if [ "$PUSH" = "1" ]; then
   cd "$BASE"
   if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
@@ -113,6 +116,9 @@ if [ "$PUSH" = "1" ]; then
     exit 1
   fi
   git add nodes.json
+  if [ -f site/nodes.json ]; then
+    git add site/nodes.json
+  fi
   if git diff --cached --quiet; then
     echo "nodes.json 无变化，无需提交"
   else

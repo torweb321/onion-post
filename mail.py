@@ -390,6 +390,13 @@ TR = {
     "服务状态": "Service status",
     "注册设置": "Registration settings",
     "开放注册时允许任何人注册；关闭后只有管理员能创建用户。": "When open, anyone can register; when closed, only administrators can create users.",
+    "注册欢迎邮件": "Registration welcome message",
+    "注册成功后自动发送一封中英文欢迎站内信。": "Automatically send a bilingual Chinese/English welcome message after registration.",
+    "欢迎邮件": "Welcome message",
+    "关闭欢迎邮件": "Disable welcome message",
+    "开启欢迎邮件": "Enable welcome message",
+    "欢迎邮件已开启": "Welcome message enabled",
+    "欢迎邮件已关闭": "Welcome message disabled",
     "管理员": "Admin",
     "已禁用": "Disabled",
     "当前账号": "Current account",
@@ -2014,6 +2021,61 @@ def human_bytes(n):
         n /= 1024
 
 
+def welcome_message_text(name):
+    addr = address(name)
+    ext = ext_address(name)
+    addr_line = addr if ext == addr else f"{addr} / {ext}"
+    quota = human_bytes(user_quota(name))
+    cn = f"""欢迎使用洋葱驿站！
+
+你的邮箱地址：{addr_line}
+
+快速上手：
+- 收件箱 / 写邮件：直接通过网页收发站内邮件。
+- PGP：在「PGP」页面生成或导入公钥；敏感内容建议使用 PGP。
+- 一次性便签/文件：在「一次性」页面创建只读一次的内容。
+- 节点：在「节点」页面查看联邦节点；对外可使用你的洋葱地址。
+- 导出：在「导出」页面下载你的数据。
+
+安全提醒：
+- 请立即离线保存注册时显示的 8 个恢复码；没有恢复码无法找回密码。
+- 不要复用其他网站的密码。
+- 本站默认不是端到端加密；节点运营者可以读取服务器上的邮件。敏感内容请使用 PGP。
+- Tor 保护传输，不保护行为；注意元数据、写作风格和附件。
+- 当前空间配额：{quota}。
+
+欢迎反馈和建议。"""
+    en = f"""Welcome to Onion Post!
+
+Your email address: {addr_line}
+
+Quick start:
+- Inbox / Compose: send and receive mail from the web interface.
+- PGP: generate or import a public key on the PGP page; use it for sensitive content.
+- One-time notes/files: create view-once content on the One-time page.
+- Peers: view federated nodes on the Peers page; your .onion address can be used externally.
+- Export: download your data on the Export page.
+
+Security notes:
+- Save the 8 recovery codes shown at registration offline immediately; password recovery is impossible without them.
+- Do not reuse a password from another site.
+- This service is not end-to-end encrypted by default; the node operator can read mail stored on the server. Use PGP for sensitive content.
+- Tor protects transport, not behavior; watch metadata, writing style and attachments.
+- Current storage quota: {quota}.
+
+Feedback welcome."""
+    return cn + "\n\n" + ("-" * 48) + "\n\n" + en
+
+
+def send_welcome_message(name):
+    subject = "欢迎使用洋葱驿站 / Welcome to Onion Post"
+    body = welcome_message_text(name)
+    q_ins("INSERT INTO messages(sender, recipient, subject, body, created, size_bytes) "
+          "VALUES(?,?,?,?,?,?)",
+          (f"postmaster@{DOMAIN}", name, subject, body, time.time(),
+           message_size(subject, body)))
+
+
 def gen_recovery_codes(n=8):
     codes = []
     for _ in range(n):
@@ -3213,6 +3275,7 @@ class Handler(BaseHTTPRequestHandler):
         ident = fed_identity()
         policy_txt = t("开放联邦") if ident["policy"] == "open" else t("白名单联邦")
         reg_open = get_setting("register_open", "1") == "1"
+        welcome_on = get_setting("welcome_mail", "1") == "1"
         cards = [
             (t("用户"), t("{n} 个（禁用 {d} 个）").format(n=users_total, d=users_disabled)),
             (t("邮件"), t("{n} 封（站内 {l} / 外发 {e}）").format(n=msg_total, l=msg_local, e=msg_ext)),
@@ -3256,6 +3319,7 @@ class Handler(BaseHTTPRequestHandler):
             (t("自动上报"), t("已启用") if FED_ANNOUNCE else t("未启用")),
             (t("自动同步节点"), t("已启用") if FED_AUTO_PEERS else t("未启用")),
             (t("注册"), t("开放注册") if reg_open else t("关闭注册")),
+            (t("欢迎邮件"), t("已启用") if welcome_on else t("未启用")),
         ]
         info_html = "".join(
             f'<tr><th>{html.escape(k)}</th><td>{html.escape(str(v))}</td></tr>'
@@ -3264,13 +3328,20 @@ class Handler(BaseHTTPRequestHandler):
             u, "/admin/settings",
             {"tab": "system", "action": "register_open", "value": "0" if reg_open else "1"},
             t("关闭注册") if reg_open else t("开放注册"))
+        welcome_form = self._admin_form(
+            u, "/admin/settings",
+            {"tab": "system", "action": "welcome_mail", "value": "0" if welcome_on else "1"},
+            t("关闭欢迎邮件") if welcome_on else t("开启欢迎邮件"))
         body = (f'<h2>{html.escape(t("节点信息"))}</h2>'
                 f'<div class="table-wrap"><table class="admin-table">{info_html}</table></div>'
                 f'<h2>{html.escape(t("统计"))}</h2><div class="stat-grid">{cards_html}</div>'
                 f'<h2>{html.escape(t("服务状态"))}</h2><ul class="msg">{"".join(svc_items)}</ul>'
                 f'<h2>{html.escape(t("注册设置"))}</h2>'
                 f'<p class="muted">{html.escape(t("开放注册时允许任何人注册；关闭后只有管理员能创建用户。"))}</p>'
-                f'<div class="admin-actions">{reg_form}</div>')
+                f'<div class="admin-actions">{reg_form}</div>'
+                f'<h2>{html.escape(t("注册欢迎邮件"))}</h2>'
+                f'<p class="muted">{html.escape(t("注册成功后自动发送一封中英文欢迎站内信。"))}</p>'
+                f'<div class="admin-actions">{welcome_form}</div>')
         return body
 
     def _admin_users(self, u, qtext):
@@ -4858,6 +4929,11 @@ class Handler(BaseHTTPRequestHandler):
                 set_setting("register_open", val)
                 audit_log(u, "register_open", val)
                 return done(t("注册已开放") if val == "1" else t("注册已关闭"))
+            if action == "welcome_mail":
+                val = "1" if self.val(d, "value") == "1" else "0"
+                set_setting("welcome_mail", val)
+                audit_log(u, "welcome_mail", val)
+                return done(t("欢迎邮件已开启") if val == "1" else t("欢迎邮件已关闭"))
             return done(t("未知操作"), ok=False)
         return self.send(layout("404", "<p class='muted'>" + t("未找到") + "</p>", u), 404)
 
@@ -5053,6 +5129,11 @@ class Handler(BaseHTTPRequestHandler):
         codes = gen_recovery_codes()
         save_recovery_codes(name, codes)
         print(f"[mail] 新用户注册: {name}", flush=True)
+        if get_setting("welcome_mail", "1") == "1":
+            try:
+                send_welcome_message(name)
+            except Exception as e:
+                print(f"[mail] welcome message failed for {name}: {e}", flush=True)
         notify.notify_admin("新用户注册", f"用户名 {name}，域名 @{DOMAIN}，来源 {self.client_address[0]}")
         body = ('<p class="muted">' + html.escape(t("账号已创建。请立即离线保存以下 8 个恢复码，它们不会再次显示；每个恢复码只能使用一次。")) + '</p><ul class="msg">' +
                 "".join(f'<li><code>{html.escape(c)}</code></li>' for c in codes) +

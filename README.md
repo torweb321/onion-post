@@ -41,6 +41,7 @@ Donations are optional and help cover node hosting, development and maintenance.
 - **Seed directory & auto-discovery**: a seed node maintains a public node directory; new nodes announce themselves automatically and other nodes sync verified peers without manual peer configuration
 - **One-click installer for old phones**: `install-termux.sh` generates hidden service keys and federation identity, configures Tor/ports/admin/autostart, and optionally joins the public directory automatically
 - **Bilingual UI**: English/Chinese, auto-selected from browser language and switchable with a remembered preference
+- **Registration welcome message**: self-registered users receive a bilingual Chinese/English local inbox message; admins can disable it in Settings
 - **Backup & restore**: `backup.sh` / `restore.sh` package database, attachments, hidden service keys, federation keys and configuration
 - **One-click uninstall**: `uninstall.sh` stops services, creates a safety backup, removes runtime config/keys/data/logs and Termux:Boot autostart, optionally sends a signed removal request to the seed directory, and keeps source, `.git` and backups intact
 - **Adapter for existing onion mail services**: `tools/onionpost-adapter/` is a pure standard-library federation adapter that adds discovery, seed announce/sync, outbound signing and inbound verification/forwarding to an existing onion mail server without replacing its MTA

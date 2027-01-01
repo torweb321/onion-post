@@ -18,6 +18,7 @@ A self-hosted anonymous mail system running over Tor Hidden Services: pure Pytho
 - **Bilingual UI**: English/Chinese, auto-selected from browser language and switchable with a remembered preference
 - **Backup & restore**: `backup.sh` / `restore.sh` package database, attachments, hidden service keys, federation keys and configuration
 - **One-click uninstall**: `uninstall.sh` stops services, creates a safety backup, removes runtime config/keys/data/logs and Termux:Boot autostart, optionally sends a signed removal request to the seed directory, and keeps source, `.git` and backups intact
+- **Adapter for existing onion mail services**: `tools/onionpost-adapter/` is a pure standard-library federation adapter that adds discovery, seed announce/sync, outbound signing and inbound verification/forwarding to an existing onion mail server without replacing its MTA
 - **One-time notes/files**: `/oneshot` generates one-time links `/s/<token>`; user data export via `/export` (ZIP)
 
 ## One-click install (Termux / Linux / macOS command line)
@@ -164,6 +165,10 @@ Onion Post nodes federate over Tor using SMTP plus a lightweight signing and dis
 - **Seed directory**: `POST /federation/announce` + `GET /federation/nodes`; nodes auto-announce and auto-sync verified peers; directory is mirrored to [`nodes.json`](nodes.json).
 - **Direct onion addressing**: sending to `user@<peer-onion>.onion` works even if the peer is not in `peers.json`; the local node fetches and validates the peer discovery document over Tor and delivers to its declared SMTP port.
 
+### Connecting an existing onion mail service
+
+If you already run another onion mail service (Postfix/Dovecot, Exim or a custom SMTP server) and do not want to replace it, deploy the pure standard-library adapter in `tools/onionpost-adapter/`: it provides the discovery document, seed announce/sync, an outbound signing relay and an inbound verification/forwarding gateway, while your MTA keeps handling mailboxes, auth and IMAP/POP3. See [tools/onionpost-adapter/README.md](tools/onionpost-adapter/README.md) for deployment steps and a Postfix example.
+
 ### Seed directory endpoints
 
 - Each node generates an Ed25519 federation key at `fed/key.json` and serves its discovery document at `/.well-known/onionpost.json`.
@@ -259,6 +264,7 @@ curl -s http://127.0.0.1:8100/_health
 ├── install-termux.sh    # One-click installer implementation
 ├── uninstall.sh         # One-click uninstall (stop services, backup, clean runtime, optional seed delisting)
 ├── sync-directory.sh    # Sync seed directory to nodes.json (optional --push)
+├── tools/onionpost-adapter/ # Pure-stdlib federation adapter for existing onion mail services
 ├── nodes.json           # Public mirror of the node directory
 ├── start.sh             # Start Tor / mail.py / watchdog
 ├── watchdog.sh          # Health checks, auto-restart, log rotation

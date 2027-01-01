@@ -1,0 +1,42 @@
+{
+  "domain": "legacyonion",
+  "name": "Legacy Onion Mail",
+  "onion": "",
+  "onion_file": "/path/to/your/hs/hostname",
+  "key_file": "/opt/onionpost-adapter/fed/key.json",
+  "smtp_port": 25,
+  "policy": "open",
+  "seed_nodes": [
+    "hjgpdipiedartwqgrzjnwluwieyrvdioaimvds7fdnigajjvw2xy4cid.onion"
+  ],
+  "announce": true,
+  "tor_socks_host": "127.0.0.1",
+  "tor_socks_port": 9050,
+  "discovery_timeout": 20,
+  "discovery_map": {},
+  "http_listen": "127.0.0.1:8180",
+  "inbound_listen": "127.0.0.1:2526",
+  "outbound_listen": "127.0.0.1:2527",
+  "legacy_smtp_host": "127.0.0.1",
+  "legacy_smtp_port": 25,
+  "legacy_smtp_timeout": 30,
+  "local_domains": [
+    "legacyonion",
+    "legacyonion.onion"
+  ],
+  "recipient_domain_map": {},
+  "forward_recipient_domain": "",
+  "relays": {},
+  "peers_file": "/opt/onionpost-adapter/peers.json",
+  "db_file": "/opt/onionpost-adapter/adapter.db",
+  "rate_per_hour": 60,
+  "max_message_bytes": 20971520,
+  "pgp_proxy_url": "",
+  "announce_interval": 86400,
+  "sync_interval": 600,
+  "refresh_interval": 600,
+  "worker_interval": 20,
+  "outbound_user": "",
+  "outbound_pass": "",
+  "log_file": "/opt/onionpost-adapter/adapter.log"
+}

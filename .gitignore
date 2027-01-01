@@ -32,3 +32,4 @@ onion-backups/
 .netstreak
 .purgeday
 nodes.local.json
+tools/onionpost-adapter/adapter.json

@@ -1,0 +1,20 @@
+[Unit]
+Description=Onion Post Federation Adapter
+After=network-online.target tor.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=onionpost
+WorkingDirectory=/opt/onionpost-adapter
+ExecStart=/usr/bin/python3 /opt/onionpost-adapter/adapter.py --config /opt/onionpost-adapter/adapter.json --serve
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/onionpost-adapter
+
+[Install]
+WantedBy=multi-user.target

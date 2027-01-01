@@ -18,6 +18,7 @@
 - **中英双语界面**：按浏览器语言自动切换，可手动切换并记忆
 - **备份与恢复**：`backup.sh` / `restore.sh` 打包数据库、附件、隐藏服务密钥、联邦密钥与配置
 - **一键卸载**：`uninstall.sh` 停止服务、自动先备份、清理运行时配置/密钥/数据/日志与 Termux:Boot 自启，可向种子目录发送签名下架请求，同时保留源码、`.git` 与已有备份
+- **已有洋葱邮局接入工具**：`tools/onionpost-adapter/` 提供纯 Python 标准库联邦适配器，无需替换原 MTA 即可为已有洋葱邮局增加发现文档、种子上报/同步、出站签名与入站验签转发
 - **一次性便签/文件**：`/oneshot` 生成一次性链接 `/s/<token>`；用户数据导出 `/export`（ZIP）
 
 ## 一键安装（Termux / Linux / macOS 命令行环境）
@@ -164,6 +165,10 @@ Onion Post 节点通过 Tor 使用 SMTP 加上轻量级签名与发现层进行�
 - **种子目录**：`POST /federation/announce` + `GET /federation/nodes`；节点自动上报、自动同步已校验节点；目录镜像为 [`nodes.json`](nodes.json)。
 - **直连洋葱地址**：向 `用户名@<对方洋葱>.onion` 发信时，即使对方未登记在 `peers.json`，也会经 Tor 拉取并校验对方发现文档后按声明的 SMTP 端口投递。
 
+### 已有洋葱邮局接入联邦
+
+如果你已经运行着其他洋葱邮局（Postfix/Dovecot、Exim 或自定义 SMTP 服务），不想替换原系统，可以使用纯标准库适配器 `tools/onionpost-adapter/` 接入联邦：它提供发现文档、种子目录上报/同步、出站签名网关和入站验签转发网关，原有 MTA 继续负责邮箱、认证和 IMAP/POP3。详细部署与 Postfix 示例见 [tools/onionpost-adapter/README_zh.md](tools/onionpost-adapter/README_zh.md)。
+
 ### 种子目录接口
 
 - 每个节点自动生成 Ed25519 联邦密钥 `fed/key.json`，并暴露发现文档 `/.well-known/onionpost.json`。
@@ -259,6 +264,7 @@ curl -s http://127.0.0.1:8100/_health
 ├── install-termux.sh    # 一键安装脚本实现
 ├── uninstall.sh         # 一键卸载（停止服务、备份、清理运行时、可选种子目录下架）
 ├── sync-directory.sh    # 同步种子目录到 nodes.json（可 --push）
+├── tools/onionpost-adapter/ # 已有洋葱邮局接入联邦的纯标准库适配器
 ├── nodes.json           # 公共节点目录公开镜像
 ├── start.sh             # 启动 Tor / mail.py / watchdog
 ├── watchdog.sh          # 健康检查、自动重启、日志轮转

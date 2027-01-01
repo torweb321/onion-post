@@ -635,6 +635,7 @@ FED_ANNOUNCE_INTERVAL = int(os.environ.get("FED_ANNOUNCE_INTERVAL", "86400"))
 FED_SEED_SYNC_INTERVAL = int(os.environ.get("FED_SEED_SYNC_INTERVAL", str(FED_REFRESH_INTERVAL)))
 FED_REGISTRY_MAX = int(os.environ.get("FED_REGISTRY_MAX", "500"))
 FED_REGISTRY_REFRESH = int(os.environ.get("FED_REGISTRY_REFRESH", "21600"))
+FED_DOMAIN_EXCEPTIONS = {"s7jva3dk7rflhdu63wz55tyqhwwb7ktbizeu3nl7ytztl6muotkpuqqd.onion"}
 DOMAIN_LOCK_FILE = os.path.join(FED_DIR, "domain.lock")
 _ONION_RE = re.compile(r"^[a-z2-7]{56}\.onion$")
 _FED_RATE = {}
@@ -1008,19 +1009,29 @@ def refresh_peers():
 
 
 def fed_directory_nodes():
-    nodes = []
     ident = fed_identity()
-    nodes.append({"name": ident.get("name") or DOMAIN, "domain": DOMAIN,
-                  "onion": ident["onion"], "key_id": ident["key_id"],
-                  "fed_key": ident["fed_key"], "smtp_port": ident["smtp_port"],
-                  "policy": ident["policy"], "verified_at": time.time(),
-                  "status": "ok", "seed": True})
+    seed_node = {"name": ident.get("name") or DOMAIN, "domain": DOMAIN,
+                 "onion": ident["onion"], "key_id": ident["key_id"],
+                 "fed_key": ident["fed_key"], "smtp_port": ident["smtp_port"],
+                 "policy": ident["policy"], "verified_at": time.time(),
+                 "status": "ok", "seed": True}
+    reg = []
     for r in q("SELECT * FROM fed_registry ORDER BY verified_at DESC"):
-        nodes.append({"name": r["name"] or r["domain"], "domain": r["domain"],
-                      "onion": r["onion"], "key_id": r["key_id"], "fed_key": r["fed_key"],
-                      "smtp_port": r["smtp_port"], "policy": r["policy"],
-                      "verified_at": r["verified_at"], "status": r["status"]})
-    return nodes
+        reg.append({"name": r["name"] or r["domain"], "domain": r["domain"],
+                    "onion": r["onion"], "key_id": r["key_id"], "fed_key": r["fed_key"],
+                    "smtp_port": r["smtp_port"], "policy": r["policy"],
+                    "verified_at": r["verified_at"], "status": r["status"]})
+    counts = {}
+    for n in [seed_node] + reg:
+        d = (n.get("domain") or "").lower()
+        counts[d] = counts.get(d, 0) + 1
+    for n in reg:
+        d = (n.get("domain") or "").lower()
+        if (n.get("onion") or "").lower() in FED_DOMAIN_EXCEPTIONS:
+            n["exception"] = True
+        elif counts.get(d, 0) > 1:
+            n["domain_conflict"] = True
+    return [seed_node] + reg
 
 
 def fed_announce_once(timeout=None):
@@ -2638,10 +2649,12 @@ html[lang="en"] .hero h1 { font-size: clamp(2.2rem, 4.2vw, 3.35rem); letter-spac
 
 _SITE_NODE_LABELS = {
     "zh": {"seed": "种子节点", "peer": "联邦节点", "online": "在线", "unreachable": "不可达",
+           "conflict": "域名冲突", "exception": "例外", "exception_hint": "历史例外：与种子节点同域名",
            "onion": "洋葱地址", "key": "公钥指纹", "policy": "策略",
            "allowlist": "白名单", "open": "开放", "updated": "更新时间",
            "empty": "目录中还没有节点"},
     "en": {"seed": "Seed node", "peer": "Peer node", "online": "Online", "unreachable": "Unreachable",
+           "conflict": "Domain conflict", "exception": "Exception", "exception_hint": "Legacy exception: shares domain with seed",
            "onion": "Onion address", "key": "Key ID", "policy": "Policy",
            "allowlist": "Allowlist", "open": "Open", "updated": "Updated",
            "empty": "No nodes in the directory yet"},
@@ -2673,7 +2686,8 @@ def _site_node_card(node, lang):
         f'<div class="node-title">{title}</div>'
         '<div class="node-badges">'
         f'<span class="node-badge {"seed" if seed else "peer"}">{esc(labels["seed"] if seed else labels["peer"])}</span>'
-        f'<span class="node-badge"><span class="status-dot{" offline" if not online else ""}"></span>{esc(labels["online"] if online else labels["unreachable"])}</span>'
+        + (f'<span class="node-badge exception" title="{esc(labels["exception_hint"])}">{esc(labels["exception"])}</span>' if node.get("exception") else (f'<span class="node-badge warn">{esc(labels["conflict"])}</span>' if node.get("domain_conflict") else ""))
+        + f'<span class="node-badge"><span class="status-dot{" offline" if not online else ""}"></span>{esc(labels["online"] if online else labels["unreachable"])}</span>'
         '</div></div>'
         f'<div class="node-rows">{"".join(rows)}</div>'
         '</article>'
@@ -4182,11 +4196,13 @@ class Handler(BaseHTTPRequestHandler):
         if onion == onion_host().lower():
             return self.send(json.dumps({"ok": True, "seed": True}).encode("utf-8"), 200,
                              ctype="application/json; charset=utf-8")
-        if domain == DOMAIN.strip().lower():
+        is_exception = onion in FED_DOMAIN_EXCEPTIONS
+        same = q("SELECT 1 FROM fed_registry WHERE onion=? AND domain=?", (onion, domain), one=True)
+        if domain == DOMAIN.strip().lower() and not same and not is_exception:
             return self.send(json.dumps({"error": "domain is reserved by seed; choose a unique domain"}).encode("utf-8"), 409,
                              ctype="application/json; charset=utf-8")
         dup = q("SELECT onion FROM fed_registry WHERE domain=? AND onion<>?", (domain, onion), one=True)
-        if dup:
+        if dup and not same and not is_exception:
             return self.send(json.dumps({"error": "domain already registered by another node; choose a unique domain"}).encode("utf-8"), 409,
                              ctype="application/json; charset=utf-8")
         now = time.time()

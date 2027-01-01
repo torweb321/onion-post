@@ -60,6 +60,10 @@ for n in d["nodes"]:
     }
     if n.get("seed"):
         item["seed"] = True
+    if n.get("domain_conflict"):
+        item["domain_conflict"] = True
+    if n.get("exception"):
+        item["exception"] = True
     nodes.append(item)
 
 
@@ -79,6 +83,8 @@ def sig(data):
             "policy": n.get("policy") or "open",
             "status": n.get("status") or "ok",
             "seed": bool(n.get("seed")),
+            "domain_conflict": bool(n.get("domain_conflict")),
+            "exception": bool(n.get("exception")),
         })
     items.sort(key=lambda x: (not x["seed"], x["domain"], x["onion"]))
     return {"seed": (data.get("seed") or "").lower(), "nodes": items}

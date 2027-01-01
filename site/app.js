@@ -94,6 +94,9 @@
       "nodes.json": "查看 nodes.json",
       "nodes.seed": "种子节点",
       "nodes.peer": "联邦节点",
+      "nodes.conflict": "域名冲突",
+      "nodes.exception": "例外",
+      "nodes.exception_hint": "历史例外：与种子节点同域名",
       "nodes.status.ok": "在线",
       "nodes.status.other": "不可达",
       "nodes.copy": "复制洋葱地址",
@@ -246,6 +249,9 @@
       "nodes.json": "View nodes.json",
       "nodes.seed": "Seed node",
       "nodes.peer": "Peer node",
+      "nodes.conflict": "Domain conflict",
+      "nodes.exception": "Exception",
+      "nodes.exception_hint": "Legacy exception: shares domain with seed",
       "nodes.status.ok": "Online",
       "nodes.status.other": "Unreachable",
       "nodes.copy": "Copy onion address",
@@ -395,6 +401,13 @@
     const role = el("span", "node-badge " + (n.seed ? "seed" : "peer"));
     role.textContent = n.seed ? t("nodes.seed") : t("nodes.peer");
     badges.appendChild(role);
+    if (n.exception) {
+      const exc = el("span", "node-badge exception", t("nodes.exception"));
+      exc.title = t("nodes.exception_hint");
+      badges.appendChild(exc);
+    } else if (n.domain_conflict) {
+      badges.appendChild(el("span", "node-badge warn", t("nodes.conflict")));
+    }
     const online = !n.status || n.status === "ok";
     const status = el("span", "node-badge");
     const dot = el("span", "status-dot" + (online ? "" : " offline"));

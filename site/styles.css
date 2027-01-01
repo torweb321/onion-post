@@ -589,6 +589,8 @@ html[data-lang="en"] .hero h1 {
 }
 .node-badge.seed { border-color: rgba(255, 204, 68, .35); color: var(--amber); background: rgba(255, 204, 68, .06); }
 .node-badge.peer { border-color: rgba(126, 242, 155, .3); color: var(--acc); background: rgba(126, 242, 155, .05); }
+.node-badge.warn { border-color: rgba(255, 123, 123, .45); color: #ffb3b3; background: rgba(255, 123, 123, .08); }
+.node-badge.exception { border-color: rgba(255, 204, 68, .45); color: var(--amber); background: rgba(255, 204, 68, .08); }
 .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--acc); box-shadow: 0 0 8px rgba(126, 242, 155, .6); display: inline-block; flex: none; }
 .status-dot.offline { background: var(--err); box-shadow: 0 0 8px rgba(255, 123, 123, .5); }
 .node-rows { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 8px 10px; margin-top: 14px; align-items: start; }

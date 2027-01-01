@@ -13,13 +13,13 @@ SITE = ROOT / "site"
 LABELS = {
     "zh": {
         "seed": "种子节点", "peer": "联邦节点", "online": "在线", "unreachable": "不可达",
-        "onion": "洋葱地址", "key": "公钥指纹", "policy": "策略",
+        "conflict": "域名冲突", "exception": "例外", "exception_hint": "历史例外：与种子节点同域名", "onion": "洋葱地址", "key": "公钥指纹", "policy": "策略",
         "allowlist": "白名单", "open": "开放", "updated": "更新时间",
         "empty": "目录中还没有节点",
     },
     "en": {
         "seed": "Seed node", "peer": "Peer node", "online": "Online", "unreachable": "Unreachable",
-        "onion": "Onion address", "key": "Key ID", "policy": "Policy",
+        "conflict": "Domain conflict", "exception": "Exception", "exception_hint": "Legacy exception: shares domain with seed", "onion": "Onion address", "key": "Key ID", "policy": "Policy",
         "allowlist": "Allowlist", "open": "Open", "updated": "Updated",
         "empty": "No nodes in the directory yet",
     },
@@ -58,7 +58,8 @@ def render_node_card(node, lang):
         f'<div class="node-title">{title}</div>'
         '<div class="node-badges">'
         f'<span class="node-badge {role_class}">{esc(role_text)}</span>'
-        f'<span class="node-badge"><span class="{status_class}"></span>{esc(status_text)}</span>'
+        + (f'<span class="node-badge exception" title="{esc(labels["exception_hint"])}">{esc(labels["exception"])}</span>' if node.get("exception") else (f'<span class="node-badge warn">{esc(labels["conflict"])}</span>' if node.get("domain_conflict") else ""))
+        + f'<span class="node-badge"><span class="{status_class}"></span>{esc(status_text)}</span>'
         '</div></div>'
         f'<div class="node-rows">{"".join(rows)}</div>'
         '</article>'

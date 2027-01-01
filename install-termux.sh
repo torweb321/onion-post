@@ -437,7 +437,9 @@ if [ "$RESTORED" != "1" ]; then
       ANNOUNCE=1
       ask_var SEED "种子目录节点洋葱地址" "$SEED_DEFAULT"
       if [ "$SET_AUTO_PEERS" != "1" ]; then
-        ask_yn AUTO_PEERS "自动同步目录中的其他节点到本节点（自动联邦发现）？" "y"
+        AUTO_ANS="y"
+        ask_yn AUTO_ANS "自动同步目录中的其他节点到本节点（自动联邦发现）？" "y"
+        if [ "$AUTO_ANS" = "y" ]; then AUTO_PEERS=1; else AUTO_PEERS=0; fi
       fi
     else
       ANNOUNCE=0
@@ -463,6 +465,28 @@ if [ "$TERMUX" = "1" ] && [ "$NO_BOOT" != "1" ]; then
   fi
   [ "$DO_BOOT" = "y" ] || DO_BOOT="n"
 fi
+
+check_port_free() {
+  python3 - "$1" <<'PY'
+import socket, sys
+s = socket.socket()
+try:
+    s.bind(("127.0.0.1", int(sys.argv[1])))
+except OSError:
+    sys.exit(1)
+finally:
+    s.close()
+PY
+}
+
+for pv in "$WEB_PORT" "$SMTP_PORT" "$POP3_PORT" "$IMAP_PORT" "$TOR_SOCKS"; do
+  if ! check_port_free "$pv"; then
+    echo "错误: 本机端口 127.0.0.1:$pv 已被占用。" >&2
+    echo "      Web/SMTP/POP3/IMAP 可用 --port/--smtp-port/--pop3-port/--imap-port 修改；" >&2
+    echo "      Tor SOCKS 端口可用 --tor-socks-port 修改（例如系统已有 Tor 占用 9050 时改用 9060）。" >&2
+    exit 1
+  fi
+done
 
 # ---------- 写入配置与密钥目录 ----------
 echo "==> 写入配置..."

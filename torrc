@@ -1,0 +1,10 @@
+DataDirectory /home/guoyan/onion-mail/tor-data
+SocksPort 127.0.0.1:9060
+HiddenServiceDir /home/guoyan/onion-mail/hs
+HiddenServicePort 80 127.0.0.1:8100
+HiddenServicePort 25 127.0.0.1:2525
+HiddenServicePort 110 127.0.0.1:1110
+HiddenServicePort 143 127.0.0.1:1143
+Log notice file /home/guoyan/onion-mail/tor.log
+UseBridges 1
+Bridge 127.0.0.1:9001

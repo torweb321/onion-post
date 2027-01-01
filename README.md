@@ -45,6 +45,16 @@ When finished, the installer generates the `.onion` hidden service address, Ed25
 
 On a machine that also has this git repository with a GitHub remote and git credentials (for example your own PC), pass `--push-github` to run `sync-directory.sh --push` right after installation/announcement, updating the GitHub `nodes.json` mirror in one step. Ordinary nodes do not need GitHub credentials — they only announce to the seed directory.
 
+When installing on a Linux PC that already runs a system Tor on `127.0.0.1:9050`, choose a different local SOCKS port (for example `--tor-socks-port 9060`) and use bridge mode, e.g.:
+
+```bash
+bash install-termux.sh --skip-deps --no-boot \
+  --tor bridge --bridge-port 9001 --bridge-fp <bridge-fingerprint> \
+  --tor-socks-port 9060 --port 8300 --smtp-port 2700 --pop3-port 1210 --imap-port 1510
+```
+
+The installer checks that the chosen local Web/SMTP/POP3/IMAP/SOCKS ports are free before writing configuration.
+
 Non-interactive options are supported (see `bash install-termux.sh --help`):
 
 ```bash

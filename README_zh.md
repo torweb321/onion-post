@@ -45,6 +45,16 @@ bash install-termux.sh
 
 在同时拥有本 git 仓库、GitHub 远程和 git 凭据的机器上（比如你自己的电脑），可以加 `--push-github` 参数：安装/续报完成后自动执行 `sync-directory.sh --push`，一步把新节点同步收录到 GitHub 的 `nodes.json`。普通节点不需要 GitHub 凭据，只需要上报到种子目录。
 
+在已有系统 Tor 占用 `127.0.0.1:9050` 的 Linux 电脑上安装时，请改用其他本机 SOCKS 端口（如 `--tor-socks-port 9060`）并使用网桥模式，例如：
+
+```bash
+bash install-termux.sh --skip-deps --no-boot \
+  --tor bridge --bridge-port 9001 --bridge-fp <网桥指纹> \
+  --tor-socks-port 9060 --port 8300 --smtp-port 2700 --pop3-port 1210 --imap-port 1510
+```
+
+安装脚本会在写入配置前检查所选 Web/SMTP/POP3/IMAP/SOCKS 端口是否空闲，被占用时会提示换端口。
+
 支持非交互参数（适合批量/服务器部署，完整参数见 `bash install-termux.sh --help`）：
 
 ```bash

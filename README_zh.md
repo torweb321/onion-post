@@ -22,6 +22,13 @@
 
 需要先安装 SimpleX Chat；群组链接用于加入公开群组，联系人链接用于私信管理员。
 
+## 捐赠
+
+捐赠完全自愿，用于支持节点托管、开发与维护，不提供付费服务或优先支持。请只发送到本仓库和官网公布的地址，发送前请核对完整地址。
+
+- **Monero (XMR)**：`45u4uhsL1XA6TPJ1Pk5qTuhtCA1BiHz97N3GAp1aUiUifSSZhZHi9hSYCqbbwN4KA37EJJ4teopVrFhM5VfNi4GE4KTVTfe`
+- **Bitcoin (BTC)**：`bc1qat4jdakkwxxlmqxjrf85ul7q6hmrjygju7357a`
+
 ## 功能特性
 
 - **匿名邮箱**：Tor v3 隐藏服务，无需公网 IP、域名或端口映射

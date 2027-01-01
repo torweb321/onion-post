@@ -548,6 +548,17 @@ html[data-lang="en"] .hero h1 {
 .code-hint { margin: 0; color: var(--dim); font-size: .77rem; line-height: 1.62; }
 .install-more { margin: 28px 0 0; text-align: right; font-family: var(--mono); font-size: .8rem; }
 .community-note { margin: 18px 0 0; color: var(--muted); font-size: .85rem; }
+.donate-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.donate-card { min-width: 0; padding: 20px; border: 1px solid var(--line-soft); border-radius: var(--radius); background: rgba(11, 17, 32, .58); }
+.donate-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.donate-head h3 { margin: 0 0 6px; font-size: .98rem; font-weight: 650; }
+.donate-head p { margin: 0; color: var(--muted); font-size: .83rem; line-height: 1.6; }
+.donate-qr { flex: none; width: 132px; height: 132px; padding: 4px; background: #fff; border-radius: 8px; image-rendering: pixelated; }
+.donate-address { margin-top: 16px; align-items: flex-start; }
+.donate-address code { overflow-wrap: anywhere; line-height: 1.55; }
+@media (max-width: 760px) {
+  .donate-grid { grid-template-columns: 1fr; }
+}
 .install-more a { border-bottom: 1px dotted var(--acc); padding-bottom: 2px; }
 
 /* Nodes */

@@ -22,6 +22,13 @@ A self-hosted anonymous mail system running over Tor Hidden Services: pure Pytho
 
 Install SimpleX Chat first; the group link joins the public group, and the contact link starts a private chat with the maintainer.
 
+## Donations
+
+Donations are optional and help cover node hosting, development and maintenance. They do not buy paid service or priority support. Only send to the addresses published in this repository and on the official website; verify the full address before sending.
+
+- **Monero (XMR)**: `45u4uhsL1XA6TPJ1Pk5qTuhtCA1BiHz97N3GAp1aUiUifSSZhZHi9hSYCqbbwN4KA37EJJ4teopVrFhM5VfNi4GE4KTVTfe`
+- **Bitcoin (BTC)**: `bc1qat4jdakkwxxlmqxjrf85ul7q6hmrjygju7357a`
+
 ## Features
 
 - **Anonymous mailbox**: Tor v3 hidden service, no public IP, domain or port forwarding required

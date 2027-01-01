@@ -2,7 +2,7 @@
 
 English | [简体中文](README_zh.md) | [Main website](https://torweb321.github.io/onion-post/)
 
-A self-hosted anonymous mail system running over Tor Hidden Services: pure Python standard library + SQLite, zero third-party Python dependencies, designed to run on old Android phones (Termux, no root) or Linux machines, with multi-node federation and automatic discovery through a seed directory.
+A self-hosted anonymous mail system running over Tor Hidden Services: pure Python standard library + SQLite, zero third-party Python dependencies, designed to run on any Linux or Unix system — old Android phones (Termux, no root), Linux PCs/servers and macOS; on Windows use WSL — with multi-node federation and automatic discovery through a seed directory.
 
 ## Website and mirrors
 
@@ -31,9 +31,9 @@ A self-hosted anonymous mail system running over Tor Hidden Services: pure Pytho
 - **Adapter for existing onion mail services**: `tools/onionpost-adapter/` is a pure standard-library federation adapter that adds discovery, seed announce/sync, outbound signing and inbound verification/forwarding to an existing onion mail server without replacing its MTA
 - **One-time notes/files**: `/oneshot` generates one-time links `/s/<token>`; user data export via `/export` (ZIP)
 
-## One-click install (Termux / Linux / macOS command line)
+## One-click install (Linux / Unix command line)
 
-Works in any Unix-like command-line environment with `bash`, `python3`, `tor` and `curl` — Termux on an old Android phone (no root), a Linux PC/server, macOS, or WSL on Windows. Place this project in a folder and run:
+Works on any Linux or Unix system with `bash`, `python3`, `tor` and `curl` — Termux on an old Android phone (no root), any Linux distribution, or macOS; on Windows use WSL. Place this project in a folder and run:
 
 ```bash
 bash install.sh          # same as: bash install-termux.sh
@@ -117,7 +117,7 @@ bash install-termux.sh -y --skip-deps --no-boot \
   --tor snowflake --policy open --seed hjgpdipiedartwqgrzjnwluwieyrvdioaimvds7fdnigajjvw2xy4cid.onion
 ```
 
-## Manual setup (Linux / PC node)
+## Manual setup (Linux / Unix node)
 
 Requires `python3` (3.9+), `tor`, `curl`; no third-party Python packages.
 

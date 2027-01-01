@@ -483,7 +483,7 @@ TR = {
     "自己搭一座邮局": "Build your own",
     "开源 · 可自建": "Open source · Self-hostable",
     "这座邮局，你也可以拥有": "This post office can be yours too",
-    "洋葱驿站是开源项目。你可以用旧手机或 Linux 电脑搭一座自己的匿名邮局，不需要公网 IP。": "Onion Post is open source. You can run your own anonymous post office on an old phone or a Linux computer — no public IP required.",
+    "洋葱驿站是开源项目。只要系统是 Linux 或 Unix（任意 Linux 发行版、macOS 等），就能搭一座自己的匿名邮局，不需要公网 IP。": "Onion Post is open source. Any Linux or Unix system works — any Linux distribution, macOS and more — so you can run your own anonymous post office with no public IP required.",
     "查看自建教程": "Self-hosting guide",
     "Tor 匿名邮箱 · 无需手机号": "Tor anonymous mailbox · No phone number",
     "一个简单、私密的": "A simple, private",
@@ -3660,7 +3660,7 @@ class Handler(BaseHTTPRequestHandler):
         <div>
           <p class="eyebrow">{esc(t("开源 · 可自建"))}</p>
           <h2>{esc(t("这座邮局，你也可以拥有"))}</h2>
-          <p>{esc(t("洋葱驿站是开源项目。你可以用旧手机或 Linux 电脑搭一座自己的匿名邮局，不需要公网 IP。"))}</p>
+          <p>{esc(t("洋葱驿站是开源项目。只要系统是 Linux 或 Unix（任意 Linux 发行版、macOS 等），就能搭一座自己的匿名邮局，不需要公网 IP。"))}</p>
         </div>
         <a class="btn amber" href="/site/">{esc(t("查看自建教程"))}<span aria-hidden="true">→</span></a>
       </div>

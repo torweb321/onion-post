@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文 | [主官网](https://torweb321.github.io/onion-post/)
 
-自托管 Tor Hidden Service 匿名邮件系统：纯 Python 标准库 + SQLite，零 Python 第三方依赖，可运行在旧安卓手机（Termux，无 root）或 Linux 电脑上，支持多节点联邦收发与种子目录自动发现。
+自托管 Tor Hidden Service 匿名邮件系统：纯 Python 标准库 + SQLite，零 Python 第三方依赖，可运行在任意 Linux 或 Unix 系统上——包括旧安卓手机（Termux，无 root）、Linux 电脑/服务器和 macOS；Windows 可通过 WSL 使用——支持多节点联邦收发与种子目录自动发现。
 
 ## 官网与镜像
 
@@ -31,9 +31,9 @@
 - **已有洋葱邮局接入工具**：`tools/onionpost-adapter/` 提供纯 Python 标准库联邦适配器，无需替换原 MTA 即可为已有洋葱邮局增加发现文档、种子上报/同步、出站签名与入站验签转发
 - **一次性便签/文件**：`/oneshot` 生成一次性链接 `/s/<token>`；用户数据导出 `/export`（ZIP）
 
-## 一键安装（Termux / Linux / macOS 命令行环境）
+## 一键安装（Linux / Unix 命令行环境）
 
-只要具备 `bash`、`python3`、`tor`、`curl` 的类 Unix 命令行环境都可以安装：旧安卓手机 Termux（无需 root）、Linux 电脑/服务器、macOS，或 Windows 的 WSL。把本项目放到一个目录后运行：
+只要系统是 Linux 或 Unix 并具备 `bash`、`python3`、`tor`、`curl` 即可安装：任意 Linux 发行版、macOS、旧安卓手机 Termux（无需 root）；Windows 可通过 WSL。把本项目放到一个目录后运行：
 
 ```bash
 bash install.sh          # 等价于：bash install-termux.sh
@@ -117,7 +117,7 @@ bash install-termux.sh -y --skip-deps --no-boot \
   --tor snowflake --policy open --seed hjgpdipiedartwqgrzjnwluwieyrvdioaimvds7fdnigajjvw2xy4cid.onion
 ```
 
-## 手动运行（Linux / 电脑节点）
+## 手动运行（Linux / Unix 节点）
 
 需要 `python3`（3.9+）、`tor`、`curl`；不需要任何 Python 第三方包。
 

@@ -480,7 +480,7 @@ TR = {
     "跳到主要内容": "Skip to main content",
     "匿名邮箱": "Anonymous Mailbox",
     "顶部导航": "Top navigation",
-    "了解项目": "About the project",
+    "自己搭一座邮局": "Build your own",
     "Tor 匿名邮箱 · 无需手机号": "Tor anonymous mailbox · No phone number",
     "一个简单、私密的": "A simple, private",
     "洋葱驿站是一个运行在 Tor 网络上的匿名邮箱。无需手机号、真实邮箱或个人信息，注册一个用户名，就可以开始收发邮件。": "Onion Post is an anonymous mailbox that runs on the Tor network. No phone number, real email address, or personal details required — pick a username and start sending mail.",
@@ -515,7 +515,7 @@ TR = {
     "注册只需要一个用户名和密码。": "Signing up only takes a username and a password.",
     "洋葱驿站 · 匿名邮箱": "Onion Post · Anonymous Mailbox",
     "页脚导航": "Footer navigation",
-    "了解项目与自建节点": "About the project & self-hosting",
+    "了解项目，自建自己的邮局": "About the project & self-hosting",
 }
 
 
@@ -3527,7 +3527,7 @@ class Handler(BaseHTTPRequestHandler):
         </span>
       </a>
       <nav class="top-nav" aria-label="{esc(t("顶部导航"))}">
-        <a class="top-link" href="/site/">{esc(t("了解项目"))}</a>
+        <a class="top-link" href="/site/">{esc(t("自己搭一座邮局"))}</a>
         <a class="lang" href="{esc(lang_link)}" aria-label="{esc(t("切换语言"))}">{esc(alt_lang)}</a>
       </nav>
     </div>
@@ -3647,7 +3647,7 @@ class Handler(BaseHTTPRequestHandler):
       <nav aria-label="{esc(t("页脚导航"))}">
         <a href="/login">{esc(t("登录"))}</a>
         <a href="/register">{esc(t("注册"))}</a>
-        <a href="/site/">{esc(t("了解项目与自建节点"))}</a>
+        <a href="/site/">{esc(t("了解项目，自建自己的邮局"))}</a>
       </nav>
     </div>
   </footer>

@@ -2366,7 +2366,21 @@ a:hover { color: #a6f7b8; }
 .top-in { min-height: 66px; display: flex; align-items: center; gap: 18px; }
 .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--fg); flex: none; }
 .brand:hover { color: var(--fg); }
-.brand-mark { display: inline-flex; color: var(--acc); filter: drop-shadow(0 0 10px rgba(126, 242, 155, .28)); }
+.brand-mark {
+  display: inline-block;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  background:
+    linear-gradient(#ffcc44, #ffcc44) 14px 8px / 4px 16px no-repeat,
+    linear-gradient(#0b2a19, #0b2a19) 10px 12px / 4px 12px no-repeat,
+    linear-gradient(#0b2a19, #0b2a19) 18px 12px / 4px 12px no-repeat,
+    linear-gradient(var(--acc), var(--acc)) 12px 2px / 8px 4px no-repeat,
+    linear-gradient(var(--acc), var(--acc)) 8px 6px / 16px 4px no-repeat,
+    linear-gradient(var(--acc), var(--acc)) 4px 10px / 24px 16px no-repeat,
+    linear-gradient(var(--acc), var(--acc)) 8px 26px / 16px 4px no-repeat;
+  filter: drop-shadow(0 0 10px rgba(126, 242, 155, .28));
+}
 .brand-text { display: flex; flex-direction: column; line-height: 1.15; }
 .brand-text strong { font-family: var(--mono); font-size: .96rem; letter-spacing: .04em; }
 .brand-text small { color: var(--muted); font-size: .68rem; letter-spacing: .08em; margin-top: 2px; }
@@ -2453,22 +2467,30 @@ html[lang="en"] .hero h1 { font-size: clamp(2.2rem, 4.2vw, 3.35rem); letter-spac
 .card-head strong { display: block; font-size: .98rem; }
 .card-head span { display: block; color: var(--muted); font-size: .78rem; margin-top: 2px; }
 .checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
-.checks li { display: flex; align-items: flex-start; gap: 10px; color: var(--fg); font-size: .9rem; line-height: 1.55; }
+.checks li { position: relative; padding-left: 30px; color: var(--fg); font-size: .9rem; line-height: 1.55; }
 .checks li::before {
-  content: "✓";
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 1px;
   width: 20px;
   height: 20px;
   border-radius: 50%;
   background: rgba(126, 242, 155, .12);
   border: 1px solid rgba(126, 242, 155, .3);
-  color: var(--acc);
-  font-size: .72rem;
-  font-weight: 700;
-  flex: none;
-  margin-top: 1px;
+  box-sizing: border-box;
+}
+.checks li::after {
+  content: "";
+  position: absolute;
+  left: 7px;
+  top: 5px;
+  width: 5px;
+  height: 9px;
+  border-right: 2px solid var(--acc);
+  border-bottom: 2px solid var(--acc);
+  transform: rotate(45deg);
+  box-sizing: border-box;
 }
 .card-foot { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line-soft); color: var(--dim); font-size: .78rem; }
 .section { padding: 64px 0; }
@@ -2490,6 +2512,16 @@ html[lang="en"] .hero h1 { font-size: clamp(2.2rem, 4.2vw, 3.35rem); letter-spac
   color: var(--acc);
   margin-bottom: 14px;
 }
+.ic { position: relative; display: inline-block; width: 22px; height: 22px; color: var(--acc); }
+.ic::before, .ic::after { content: ""; position: absolute; box-sizing: border-box; }
+.ic-lock::before { left: 4px; top: 9px; width: 14px; height: 10px; border: 2px solid currentColor; border-radius: 3px; }
+.ic-lock::after { left: 7px; top: 3px; width: 8px; height: 8px; border: 2px solid currentColor; border-bottom: 0; border-radius: 5px 5px 0 0; }
+.ic-user::before { left: 6px; top: 2px; width: 10px; height: 10px; border: 2px solid currentColor; border-radius: 50%; }
+.ic-user::after { left: 2px; top: 14px; width: 18px; height: 8px; border: 2px solid currentColor; border-bottom: 0; border-radius: 9px 9px 0 0; }
+.ic-shield { clip-path: polygon(50% 0, 100% 18%, 100% 55%, 50% 100%, 0 55%, 0 18%); background: rgba(126, 242, 155, .22); }
+.ic-shield::after { left: 7px; top: 5px; width: 6px; height: 10px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); }
+.ic-mail::before { left: 1px; top: 4px; width: 20px; height: 14px; border: 2px solid currentColor; border-radius: 2px; }
+.ic-mail::after { left: 5px; top: 2px; width: 12px; height: 12px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); }
 .feat h3 { margin: 0 0 8px; font-size: 1.02rem; }
 .feat p { margin: 0; color: var(--muted); font-size: .88rem; line-height: 1.75; }
 .steps-list { list-style: none; margin: 0; padding: 0; }
@@ -3406,7 +3438,7 @@ class Handler(BaseHTTPRequestHandler):
   <title>{esc(t("洋葱驿站 — 匿名邮箱"))}</title>
   <meta name="description" content="{esc(t("无需手机号和真实邮箱的匿名邮箱，通过 Tor 网络访问。"))}">
   <meta name="theme-color" content="#070a12">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23070a12'/%3E%3Crect x='12' y='2' width='8' height='4' fill='%237ef29b'/%3E%3Crect x='8' y='6' width='16' height='4' fill='%237ef29b'/%3E%3Crect x='4' y='10' width='24' height='16' fill='%237ef29b'/%3E%3Crect x='8' y='26' width='16' height='4' fill='%237ef29b'/%3E%3Crect x='14' y='8' width='4' height='16' fill='%23ffcc44'/%3E%3C/svg%3E">
+  <link rel="icon" type="image/png" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAXklEQVR42mNg5xL6P5CYYcg5oO7TbLx41AHDzwGELKTUQUPXAf/PuKDg4eMAYoOWWAcQctDQcQC3liQKRncAuvyoA0YdMOqAUQeMOmD4OYBaePA7YLRNOOqAEdc7BgD6GO+KN+ovJQAAAABJRU5ErkJggg==">
   <style>
 {_HOME_CSS}
   </style>
@@ -3416,17 +3448,7 @@ class Handler(BaseHTTPRequestHandler):
   <header class="top">
     <div class="wrap top-in">
       <a class="brand" href="/" aria-label="{esc(t("洋葱驿站"))}">
-        <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 32 32" width="32" height="32" shape-rendering="crispEdges">
-            <rect x="12" y="2" width="8" height="4" fill="currentColor"/>
-            <rect x="8" y="6" width="16" height="4" fill="currentColor"/>
-            <rect x="4" y="10" width="24" height="16" fill="currentColor"/>
-            <rect x="8" y="26" width="16" height="4" fill="currentColor"/>
-            <rect x="10" y="12" width="4" height="12" fill="#070a12" opacity=".45"/>
-            <rect x="18" y="12" width="4" height="12" fill="#070a12" opacity=".45"/>
-            <rect x="14" y="8" width="4" height="16" fill="#ffcc44"/>
-          </svg>
-        </span>
+        <span class="brand-mark" aria-hidden="true"></span>
         <span class="brand-text">
           <strong>{esc(t("洋葱驿站"))}</strong>
           <small>{esc(t("匿名邮箱"))}</small>
@@ -3453,9 +3475,7 @@ class Handler(BaseHTTPRequestHandler):
         </div>
         <aside class="card" aria-label="{esc(t("隐私特性"))}">
           <div class="card-head">
-            <span class="badge" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
-            </span>
+            <span class="badge" aria-hidden="true"><span class="ic ic-lock"></span></span>
             <div>
               <strong>{esc(t("你的隐私，从注册开始"))}</strong>
               <span>{esc(t("只收集运行邮箱所必需的信息"))}</span>
@@ -3480,23 +3500,17 @@ class Handler(BaseHTTPRequestHandler):
         </div>
         <div class="grid3">
           <article class="feat">
-            <span class="ico" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 5-6 8-6s6.5 2 8 6"/></svg>
-            </span>
+            <span class="ico" aria-hidden="true"><span class="ic ic-user"></span></span>
             <h3>{esc(t("匿名注册"))}</h3>
             <p>{esc(t("只需要一个用户名和密码，不需要手机号、邮箱地址或真实姓名。"))}</p>
           </article>
           <article class="feat">
-            <span class="ico" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg>
-            </span>
+            <span class="ico" aria-hidden="true"><span class="ic ic-shield"></span></span>
             <h3>{esc(t("隐私优先"))}</h3>
             <p>{esc(t("通过 Tor 隐藏服务访问，不暴露你的真实 IP；页面不包含广告和追踪脚本。"))}</p>
           </article>
           <article class="feat">
-            <span class="ico" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>
-            </span>
+            <span class="ico" aria-hidden="true"><span class="ic ic-mail"></span></span>
             <h3>{esc(t("联邦互通"))}</h3>
             <p>{esc(t("可以和其他洋葱驿站节点上的用户互相收发邮件，也可通过标准邮件客户端使用。"))}</p>
           </article>

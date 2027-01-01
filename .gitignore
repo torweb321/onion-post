@@ -6,6 +6,8 @@ mail.db
 *.db-shm
 session.key
 config.env
+torrc
+torrc.*
 admin.txt
 peers.json
 relays.local.json

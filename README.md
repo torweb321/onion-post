@@ -180,7 +180,7 @@ SEED_ONION=<seed-onion> TOR_SOCKS_PORT=9050 bash sync-directory.sh --out nodes.j
 To make new nodes appear on GitHub automatically, run `sync-directory.sh --push` periodically from cron or a scheduled task on a machine with Tor and git credentials, for example:
 
 ```cron
-*/10 * * * * cd /home/guoyan/onion-mail && flock -n /tmp/onionpost-sync.lock bash sync-directory.sh --push >> /home/guoyan/onion-mail/sync-directory.log 2>&1
+*/10 * * * * cd "$HOME/onion-mail" && flock -n /tmp/onionpost-sync.lock bash sync-directory.sh --push >> "$HOME/onion-mail/sync-directory.log" 2>&1
 ```
 
 The script skips rewriting/committing `nodes.json` when the node list has not changed (ignoring timestamps), so scheduled runs do not create empty commits. New nodes announced to the seed directory are picked up automatically on the next run.

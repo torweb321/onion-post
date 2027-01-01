@@ -180,7 +180,7 @@ SEED_ONION=<种子洋葱地址> TOR_SOCKS_PORT=9050 bash sync-directory.sh --out
 要让新节点自动出现在 GitHub 上，可以在有 Tor 和 git 凭据的机器上定时执行 `sync-directory.sh --push`，例如：
 
 ```cron
-*/10 * * * * cd /home/guoyan/onion-mail && flock -n /tmp/onionpost-sync.lock bash sync-directory.sh --push >> /home/guoyan/onion-mail/sync-directory.log 2>&1
+*/10 * * * * cd "$HOME/onion-mail" && flock -n /tmp/onionpost-sync.lock bash sync-directory.sh --push >> "$HOME/onion-mail/sync-directory.log" 2>&1
 ```
 
 节点列表没有变化时（忽略时间戳）脚本不会重写/提交 `nodes.json`，因此定时运行不会产生空提交；新节点上报到种子目录后会在下一次运行自动收录。

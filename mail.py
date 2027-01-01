@@ -481,6 +481,10 @@ TR = {
     "匿名邮箱": "Anonymous Mailbox",
     "顶部导航": "Top navigation",
     "自己搭一座邮局": "Build your own",
+    "开源 · 可自建": "Open source · Self-hostable",
+    "这座邮局，你也可以拥有": "This post office can be yours too",
+    "洋葱驿站是开源项目。你可以用旧手机或 Linux 电脑搭一座自己的匿名邮局，不需要公网 IP。": "Onion Post is open source. You can run your own anonymous post office on an old phone or a Linux computer — no public IP required.",
+    "查看自建教程": "Self-hosting guide",
     "Tor 匿名邮箱 · 无需手机号": "Tor anonymous mailbox · No phone number",
     "一个简单、私密的": "A simple, private",
     "洋葱驿站是一个运行在 Tor 网络上的匿名邮箱。无需手机号、真实邮箱或个人信息，注册一个用户名，就可以开始收发邮件。": "Onion Post is an anonymous mailbox that runs on the Tor network. No phone number, real email address, or personal details required — pick a username and start sending mail.",
@@ -2371,8 +2375,21 @@ a:hover { color: #a6f7b8; }
 .brand-text strong { font-family: var(--mono); font-size: .96rem; letter-spacing: .04em; }
 .brand-text small { color: var(--muted); font-size: .68rem; letter-spacing: .08em; margin-top: 2px; }
 .top-nav { margin-left: auto; display: flex; align-items: center; gap: 10px; }
-.top-link { color: var(--muted); font-size: .85rem; padding: 6px 8px; border-radius: 6px; }
-.top-link:hover { color: var(--acc); }
+.top-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--amber);
+  font-size: .8rem;
+  font-weight: 650;
+  padding: 6px 10px;
+  border: 1px solid rgba(255, 204, 68, .42);
+  border-radius: 6px;
+  background: rgba(255, 204, 68, .08);
+  white-space: nowrap;
+  transition: border-color .18s ease, color .18s ease, background .18s ease;
+}
+.top-link:hover { color: #ffe08a; border-color: var(--amber); background: rgba(255, 204, 68, .14); }
 .lang {
   display: inline-flex;
   align-items: center;
@@ -2426,6 +2443,8 @@ html[lang="en"] .hero h1 { font-size: clamp(2.2rem, 4.2vw, 3.35rem); letter-spac
 .btn.primary:hover { background: #96f7ae; color: var(--acc-ink); transform: translateY(-1px); }
 .btn.ghost { background: rgba(17, 26, 48, .66); color: var(--fg); border-color: var(--line); }
 .btn.ghost:hover { border-color: var(--acc); color: var(--acc); transform: translateY(-1px); }
+.btn.amber { background: var(--amber); color: #1a1400; box-shadow: 0 0 0 1px rgba(255, 204, 68, .28), 0 12px 32px rgba(255, 204, 68, .12); white-space: nowrap; }
+.btn.amber:hover { background: #ffd966; color: #1a1400; transform: translateY(-1px); }
 .fine { margin: 16px 0 0; color: var(--dim); font-size: .8rem; letter-spacing: .02em; }
 .card {
   background: linear-gradient(180deg, rgba(17, 26, 48, .88), rgba(10, 15, 28, .9));
@@ -2528,6 +2547,21 @@ html[lang="en"] .hero h1 { font-size: clamp(2.2rem, 4.2vw, 3.35rem); letter-spac
 }
 .step h3 { margin: 0 0 8px; font-size: 1.02rem; }
 .step p { margin: 0; color: var(--muted); font-size: .88rem; line-height: 1.75; }
+.selfhost { padding: 0 0 26px; }
+.selfhost-in {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 24px 28px;
+  border: 1px solid rgba(255, 204, 68, .34);
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(255, 204, 68, .11), rgba(13, 20, 38, .92) 58%);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, .32);
+}
+.selfhost p { margin: 0; color: var(--muted); font-size: .9rem; line-height: 1.7; max-width: 62ch; }
+.selfhost .eyebrow { color: var(--amber); font-size: .73rem; line-height: 1.4; margin: 0 0 8px; }
+.selfhost h2 { margin: 0 0 6px; font-size: clamp(1.3rem, 2.4vw, 1.7rem); line-height: 1.3; }
 .notice-wrap { padding: 0 0 64px; }
 .notice { display: flex; gap: 16px; align-items: flex-start; padding: 20px 22px; border: 1px solid rgba(255, 204, 68, .32); border-radius: 13px; background: rgba(255, 204, 68, .055); }
 .notice-mark {
@@ -2570,6 +2604,7 @@ html[lang="en"] .hero h1 { font-size: clamp(2.2rem, 4.2vw, 3.35rem); letter-spac
   .hero-grid { grid-template-columns: 1fr; gap: 32px; }
   .grid3 { grid-template-columns: 1fr; }
   .section { padding: 50px 0; }
+  .selfhost-in { align-items: flex-start; flex-direction: column; padding: 22px; }
   .notice-wrap { padding-bottom: 50px; }
   .cta { padding-bottom: 52px; }
   .cta-in { align-items: flex-start; flex-direction: column; padding: 24px; }
@@ -2577,7 +2612,11 @@ html[lang="en"] .hero h1 { font-size: clamp(2.2rem, 4.2vw, 3.35rem); letter-spac
 @media (max-width: 560px) {
   .wrap { width: min(100% - 28px, var(--wrap)); }
   .brand-text small { display: none; }
-  .top-link { display: none; }
+  .top-nav { gap: 6px; }
+  .top-link { display: inline-flex; font-size: .7rem; padding: 5px 7px; gap: 4px; }
+  .selfhost { padding-bottom: 22px; }
+  .selfhost-in { padding: 20px; }
+  .selfhost-in .btn { width: 100%; }
   .hero h1 { font-size: clamp(2.05rem, 10.5vw, 2.7rem); }
   html[lang="en"] .hero h1 { font-size: clamp(1.95rem, 9.8vw, 2.55rem); }
   .lede { font-size: .96rem; }
@@ -3527,7 +3566,7 @@ class Handler(BaseHTTPRequestHandler):
         </span>
       </a>
       <nav class="top-nav" aria-label="{esc(t("顶部导航"))}">
-        <a class="top-link" href="/site/">{esc(t("自己搭一座邮局"))}</a>
+        <a class="top-link" href="/site/">{esc(t("自己搭一座邮局"))}<span aria-hidden="true">→</span></a>
         <a class="lang" href="{esc(lang_link)}" aria-label="{esc(t("切换语言"))}">{esc(alt_lang)}</a>
       </nav>
     </div>
@@ -3613,6 +3652,17 @@ class Handler(BaseHTTPRequestHandler):
             <p>{esc(t("写邮件、添加附件，与朋友或其他节点用户保持联系。"))}</p>
           </li>
         </ol>
+      </div>
+    </section>
+
+    <section class="selfhost">
+      <div class="wrap selfhost-in">
+        <div>
+          <p class="eyebrow">{esc(t("开源 · 可自建"))}</p>
+          <h2>{esc(t("这座邮局，你也可以拥有"))}</h2>
+          <p>{esc(t("洋葱驿站是开源项目。你可以用旧手机或 Linux 电脑搭一座自己的匿名邮局，不需要公网 IP。"))}</p>
+        </div>
+        <a class="btn amber" href="/site/">{esc(t("查看自建教程"))}<span aria-hidden="true">→</span></a>
       </div>
     </section>
 

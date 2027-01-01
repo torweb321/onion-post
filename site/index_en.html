@@ -232,6 +232,13 @@
                 <p data-i18n="install.note.text">Installing directly in Termux needs no ADB, USB cable or USB debugging. USB, ADB and USB debugging are only needed for PC-assisted pushing/updating, or for LAN bridge mode (which also needs adb reverse tcp:9001 tcp:9001).</p>
               </div>
             </div>
+            <div class="note-box compact">
+              <div class="note-icon" aria-hidden="true"><span class="nic nic-alert"></span></div>
+              <div>
+                <h3 data-i18n="install.bg.title">Android background settings (keep the node alive)</h3>
+                <p data-i18n="install.bg.text">When running the node long-term in Termux on Android, disable battery optimization for Termux and allow background activity; allow autostart, related launch and background running (names vary by vendor); lock Termux in the recent-apps view; turn off power saving, ultra power saving and deep sleep, and keep the phone charging for long-term nodes; allow background Wi-Fi/mobile data. start.sh runs termux-wake-lock automatically; to recover after a reboot, install and open Termux:Boot once.</p>
+              </div>
+            </div>
           </div>
 
           <div class="code-card">

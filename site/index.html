@@ -232,6 +232,13 @@
                 <p data-i18n="install.note.text">直接在 Termux 安装不需要 ADB、USB 线或 USB 调试。只有用电脑辅助推送/更新，或使用局域网网桥模式时，才需要 USB + ADB + USB 调试（网桥模式还需要 adb reverse tcp:9001 tcp:9001）。</p>
               </div>
             </div>
+            <div class="note-box compact">
+              <div class="note-icon" aria-hidden="true"><span class="nic nic-alert"></span></div>
+              <div>
+                <h3 data-i18n="install.bg.title">手机后台设置（防止节点被系统杀掉）</h3>
+                <p data-i18n="install.bg.text">在安卓手机上用 Termux 长期运行节点时，请关闭 Termux 的电池优化并允许后台活动；允许自启动、关联启动、后台运行（不同品牌名称不同）；在最近任务里锁定 Termux；关闭省电模式、超级省电和深度睡眠，长期做节点建议保持充电；允许 Wi-Fi/移动网络后台联网。start.sh 已自动执行 termux-wake-lock；需要重启后自动恢复可安装并打开一次 Termux:Boot。</p>
+              </div>
+            </div>
           </div>
 
           <div class="code-card">

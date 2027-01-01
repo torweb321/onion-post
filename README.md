@@ -83,6 +83,18 @@ The script asks the following (every prompt has a default — press Enter to acc
 
 When finished, the installer generates the `.onion` hidden service address, Ed25519 federation node key, `config.env`, `torrc`, start/watchdog scripts, starts the services, announces to the seed directory, and prints the onion address, admin recovery codes and common commands.
 
+**Android background settings (important — keep the node alive)**
+
+When running the node long-term in Termux on Android, allow Termux to run in the background; otherwise Android may kill `mail.py` and Tor when the screen is locked or the app is cleaned up, taking the node offline:
+
+- Settings → Apps → Termux → Battery → allow background activity / unrestricted (disable battery optimization).
+- Allow Termux autostart, related launch and background running; menu names vary by vendor (Xiaomi/Redmi, OPPO/OnePlus, vivo, Huawei, Samsung, etc.).
+- Lock Termux in the recent-apps view so one-tap cleanup does not kill it.
+- Turn off power saving, ultra power saving and deep sleep/standby modes that restrict background work or networking; keep the phone charging for long-term nodes.
+- Allow background Wi-Fi/mobile data so Tor stays connected when the screen is off.
+- `start.sh` runs `termux-wake-lock` automatically to keep the CPU awake; if the system still kills the process, recheck the permissions above.
+- To recover automatically after a reboot, install and open Termux:Boot once; the installer can write `~/.termux/boot/onionpost.sh`.
+
 **Immutable items**: the mail suffix (written to `fed/domain.lock` on first start; mismatched configuration refuses to start) and the `.onion` address (derived from the `hs/` hidden service keys; reinstall/upgrade never regenerates it). Re-running the installer detects an existing installation and only ensures services are running and refreshes the directory announcement — it never overwrites configuration or keys.
 
 On a machine that also has this git repository with a GitHub remote and git credentials (for example your own PC), pass `--push-github` to run `sync-directory.sh --push` right after installation/announcement, updating the GitHub `nodes.json` mirror in one step. Ordinary nodes do not need GitHub credentials — they only announce to the seed directory.

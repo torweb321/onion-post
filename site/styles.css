@@ -715,7 +715,7 @@ html[data-lang="en"] .hero h1 {
   .nav-links .nav-github { margin-top: 8px; border: 1px solid var(--line); padding: 9px 10px; border-bottom: 1px solid var(--line); justify-content: center; }
   .nav-links .nav-auth { display: flex; margin-top: 8px; gap: 8px; }
   .nav-links .nav-auth a { flex: 1 1 0; justify-content: center; padding: 9px 10px; font-size: .9rem; }
-  .lang-btn { align-self: flex-start; margin-top: 10px; padding: 8px 12px; }
+  .lang-btn { align-self: center; margin-top: 0; padding: 6px 10px; flex: none; }
   .hero { padding: 54px 0 14px; }
   .hero-grid { grid-template-columns: 1fr; gap: 34px; }
   .stats { margin-top: 40px; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 14px; }

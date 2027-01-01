@@ -2612,8 +2612,11 @@ html[lang="en"] .hero h1 { font-size: clamp(2.2rem, 4.2vw, 3.35rem); letter-spac
 @media (max-width: 560px) {
   .wrap { width: min(100% - 28px, var(--wrap)); }
   .brand-text small { display: none; }
+  .top-in { gap: 10px; }
   .top-nav { gap: 6px; }
-  .top-link { display: inline-flex; font-size: .7rem; padding: 5px 7px; gap: 4px; }
+  .top-link { display: inline-flex; font-size: .66rem; padding: 5px 6px; gap: 0; }
+  .top-link span { display: none; }
+  .lang { padding: 5px 8px; font-size: .7rem; }
   .selfhost { padding-bottom: 22px; }
   .selfhost-in { padding: 20px; }
   .selfhost-in .btn { width: 100%; }
@@ -3539,7 +3542,7 @@ class Handler(BaseHTTPRequestHandler):
         esc = html.escape
         zh = get_lang() == "zh"
         html_lang = "zh-CN" if zh else "en"
-        alt_lang = "EN" if zh else "中文"
+        alt_lang = "English" if zh else "中文"
         lang_link = "/lang/%s?next=/" % ("en" if zh else "zh")
         doc = f'''<!doctype html>
 <html lang="{html_lang}">

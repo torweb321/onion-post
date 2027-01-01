@@ -3,7 +3,7 @@
   "version": 1,
   "kind": "directory",
   "seed": "hjgpdipiedartwqgrzjnwluwieyrvdioaimvds7fdnigajjvw2xy4cid.onion",
-  "updated": 1798838410.253167,
+  "updated": 1798839523.6920397,
   "nodes": [
     {
       "name": "onionpost",
@@ -13,20 +13,9 @@
       "fed_key": "WBTb52WsdK8VWvMHqxg5R3hqHjOjW+XVDQq0sG7c/YU=",
       "smtp_port": 25,
       "policy": "open",
-      "verified_at": 1798838410.2556827,
+      "verified_at": 1798839523.6931722,
       "status": "ok",
       "seed": true
-    },
-    {
-      "name": "onionpost",
-      "domain": "onionpost",
-      "onion": "s7jva3dk7rflhdu63wz55tyqhwwb7ktbizeu3nl7ytztl6muotkpuqqd.onion",
-      "key_id": "89b89f039476c72c",
-      "fed_key": "OyGhVEVQAUh5o71WsvSwsHto4qSzy4WzI4y93Ww2sgI=",
-      "smtp_port": 25,
-      "policy": "open",
-      "verified_at": 1798838076.834934,
-      "status": "ok"
     },
     {
       "name": "蓝色信封",
@@ -36,7 +25,7 @@
       "fed_key": "a/7R4onLo8b9OjIPUIqIDXnQqsFaQEZwYxdnRNzfXEk=",
       "smtp_port": 25,
       "policy": "open",
-      "verified_at": 1798837534.9099438,
+      "verified_at": 1798838951.4869955,
       "status": "ok"
     }
   ]

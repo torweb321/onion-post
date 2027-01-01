@@ -1,0 +1,222 @@
+# Onion Post（洋葱驿站）
+
+[English](README.md) | 简体中文
+
+自托管 Tor Hidden Service 匿名邮件系统：纯 Python 标准库 + SQLite，零 Python 第三方依赖，可运行在旧安卓手机（Termux，无 root）或 Linux 电脑上，支持多节点联邦收发与种子目录自动发现。
+
+## 功能特性
+
+- **匿名邮箱**：Tor v3 隐藏服务，无需公网 IP、域名或端口映射
+- **Web 邮箱**：注册/登录、改密、恢复码、收件箱、已发送、草稿、归档、垃圾箱、搜索、星标、回复/转发
+- **附件与配额**：单个附件 ≤10MB（类型白名单），按用户配额；默认 200MB/用户、单封 20MB
+- **标准邮件协议**：SMTP 入站、SMTP 出站、POP3、IMAP（INBOX/SENT/TRASH/ARCHIVE/DRAFTS），可用 Thunderbird 等客户端
+- **投递队列**：SQLite 持久化队列，4xx/网络错误自动重试，5xx 或重试耗尽生成 DSN 退信
+- **OpenPGP 端到端加密**：浏览器内生成/导入密钥（内置 OpenPGP.js），公钥可跨联邦节点查询，私钥只保存在浏览器本地
+- **联邦协议 v1（OnionPost Federation）**：Ed25519 节点签名、发现文档、防伪造/防重放/幂等去重、限速、open/allowlist 策略，兼容传统洋葱邮局（`relays.json`）
+- **种子目录与自动发现**：种子节点提供公开节点目录，新节点安装后自动上报，其他节点自动同步已校验节点，无需手工互填
+- **旧手机一键安装**：`install-termux.sh` 自动生成隐藏服务密钥与联邦身份、配置 Tor/端口/管理员/自启，并可自动加入公共目录
+- **中英双语界面**：按浏览器语言自动切换，可手动切换并记忆
+- **备份与恢复**：`backup.sh` / `restore.sh` 打包数据库、附件、隐藏服务密钥、联邦密钥与配置
+- **一次性便签/文件**：`/oneshot` 生成一次性链接 `/s/<token>`；用户数据导出 `/export`（ZIP）
+
+## 一键安装（旧手机 / Termux）
+
+在已安装 Termux 的旧安卓手机上（无需 root），把本项目放到 `~/onion-mail` 后运行：
+
+```bash
+bash install-termux.sh
+```
+
+脚本会依次询问（全部有默认值，直接回车即可）：
+
+- **邮局短域名后缀**（默认 `onionpost`，用户地址为 `用户名@后缀`；**安装后锁定，不可修改**）
+- **邮局显示名称**（默认“洋葱驿站 / Onion Post”，留空使用默认）
+- **管理员用户名与密码**（自动创建账号并打印 8 个恢复码）
+- 是否自定义端口（默认 Web `8100`、SMTP `2525`、POP3 `1110`、IMAP `1143`，隐藏服务对外 Web `80`、SMTP `25`）
+- Tor 接入方式：`Snowflake 直连`（默认，无需电脑）或 `局域网网桥`
+- 联邦策略：`open`（默认）或 `allowlist`
+- 是否自动上报并加入公共节点目录（默认加入，第一个种子目录节点为 `hjgpdipiedartwqgrzjnwluwieyrvdioaimvds7fdnigajjvw2xy4cid.onion`）
+- 是否自动同步目录中的其他节点（默认开启）
+- 是否配置 Termux:Boot 开机自启（需先在手机上安装并打开一次 Termux:Boot）
+
+安装完成后脚本会自动生成 `.onion` 隐藏服务地址、联邦 Ed25519 节点密钥、`config.env`、`torrc`、启动与看门狗脚本，启动服务并向种子目录上报，最后打印洋葱地址、管理员恢复码和常用命令。
+
+**不可修改项**：邮件后缀（首次启动写入 `fed/domain.lock`，之后配置不一致会拒绝启动）、`.onion` 地址（由 `hs/` 隐藏服务密钥决定，重装/升级不会重新生成）。重跑安装脚本会检测到已安装，只确保服务运行并续报目录，不会覆盖配置与密钥。
+
+支持非交互参数（适合批量/服务器部署，完整参数见 `bash install-termux.sh --help`）：
+
+```bash
+bash install-termux.sh -y --skip-deps --no-boot \
+  --domain onionpost --name "我的洋葱邮局" --admin admin --admin-password '你的密码' \
+  --tor snowflake --policy open --seed hjgpdipiedartwqgrzjnwluwieyrvdioaimvds7fdnigajjvw2xy4cid.onion
+```
+
+## 手动运行（Linux / 电脑节点）
+
+需要 `python3`（3.9+）、`tor`、`curl`；不需要任何 Python 第三方包。
+
+```bash
+# 1) 准备配置（也可以用 install-termux.sh 生成）
+mkdir -p hs fed tor-data attachments oneshots
+cat > config.env <<'EOF'
+MAIL_DOMAIN=onionpost
+MAIL_NAME=洋葱驿站
+MAIL_PORT=8100
+MAIL_SMTP_PORT=2525
+MAIL_POP3_PORT=1110
+MAIL_IMAP_PORT=1143
+FED_SMTP_PORT=25
+FED_SEED_NODES=hjgpdipiedartwqgrzjnwluwieyrvdioaimvds7fdnigajjvw2xy4cid.onion
+FED_ANNOUNCE=1
+FED_AUTO_PEERS=1
+EOF
+chmod 600 config.env
+
+# 2) 写 torrc（示例见下），启动 Tor 生成隐藏服务地址
+tor -f torrc &
+
+# 3) 启动邮件服务与看门狗
+bash start.sh
+curl -s http://127.0.0.1:8100/_health
+cat hs/hostname
+```
+
+Snowflake 直连版 `torrc` 示例（Termux 下把路径换成实际目录与 `snowflake-client` 路径）：
+
+```
+DataDirectory /path/to/onion-mail/tor-data
+SocksPort 127.0.0.1:9050
+HiddenServiceDir /path/to/onion-mail/hs
+HiddenServicePort 80 127.0.0.1:8100
+HiddenServicePort 25 127.0.0.1:2525
+HiddenServicePort 110 127.0.0.1:1110
+HiddenServicePort 143 127.0.0.1:1143
+Log notice file /path/to/onion-mail/tor.log
+UseBridges 1
+ClientTransportPlugin snowflake exec snowflake-client -url https://snowflake-broker.torproject.net/
+Bridge snowflake 192.0.2.3:80 2B280B23E1107BB62ABFC40DDCC8824814F80A72
+```
+
+局域网网桥（电脑上运行 Tor bridge，手机通过 `adb reverse tcp:9001 tcp:9001` 连接）：
+
+```
+UseBridges 1
+Bridge 127.0.0.1:9001 <网桥指纹，可选>
+```
+
+## 配置说明
+
+`mail.py` 启动时自动读取同目录 `config.env`（已存在的环境变量优先）：
+
+| 配置项 | 默认值 | 说明 |
+|---|---|---|
+| `MAIL_DOMAIN` | `onionpost` | 邮件短域名后缀；首次启动写入 `fed/domain.lock` 锁定，之后不一致拒绝启动 |
+| `MAIL_NAME` | 空（洋葱驿站 / Onion Post） | 邮局显示名称，用于顶栏、标题与发现文档 |
+| `MAIL_PORT` | `8100` | 本机 Web 端口（只监听 `127.0.0.1`） |
+| `MAIL_SMTP_PORT` | `2525` | 本机 SMTP 端口 |
+| `MAIL_POP3_PORT` | `1110` | 本机 POP3 端口 |
+| `MAIL_IMAP_PORT` | `1143` | 本机 IMAP 端口 |
+| `FED_SMTP_PORT` | `25` | 发现文档对外声明的 SMTP 端口（隐藏服务映射端口） |
+| `FED_DIRECTORY` | `0` | 设为 `1` 时本节点作为种子目录节点，开启 `/federation/announce` 与 `/federation/nodes` |
+| `FED_SEED_NODES` | 空 | 逗号分隔的种子目录节点洋葱地址 |
+| `FED_ANNOUNCE` | 配置了种子时为 `1` | 自动向种子目录上报 |
+| `FED_AUTO_PEERS` | `0` | 自动从种子目录同步节点并写入 `peers.json` |
+| `FED_ANNOUNCE_INTERVAL` | `86400` | 续报间隔（秒） |
+| `FED_SEED_SYNC_INTERVAL` | 同 `FED_REFRESH_INTERVAL` | 目录同步间隔（秒） |
+| `FED_RATE_PER_HOUR` | `60` | 每个来源节点每小时入站邮件上限 |
+| `TOR_SOCKS_HOST` / `TOR_SOCKS_PORT` | `127.0.0.1` / `9050` | 本机 Tor SOCKS5 地址 |
+| `BRIDGE_PORT` | `9001` | 局域网网桥模式下的网桥端口（`netmode.sh` 使用） |
+
+联邦策略单独存放在 `fed/policy.json`：`{"policy": "open"}` 或 `{"policy": "allowlist"}`。
+
+## 联邦与种子目录
+
+- 完整协议规范：[docs/FEDERATION.md](docs/FEDERATION.md)
+- 每个节点自动生成 Ed25519 联邦密钥 `fed/key.json`，并暴露发现文档 `/.well-known/onionpost.json`。
+- 本站地址：`用户名@短后缀`；跨节点地址：`用户名@对方洋葱地址.onion`（发现文档 `domain` 为短后缀）。
+- 第一个公共种子目录节点：`hjgpdipiedartwqgrzjnwluwieyrvdioaimvds7fdnigajjvw2xy4cid.onion`
+  - 节点上报：`POST /federation/announce`（种子反向校验对方发现文档）
+  - 目录查询：`GET /federation/nodes`（兼容 `/federation/nodes.json`、`/.well-known/onionpost-nodes.json`）
+- 命令行：`python3 mail.py --announce` 立即上报；`python3 mail.py --sync-peers` 立即同步目录节点。
+
+## 节点目录镜像（nodes.json / GitHub）
+
+仓库根目录的 `nodes.json` 是种子目录的公开镜像（只包含节点公开元数据，不含用户、邮件或私钥）：
+
+```bash
+# 经本机 Tor 拉取种子目录并更新 nodes.json
+bash sync-directory.sh
+
+# 拉取后如有变化则自动提交并推送到当前 git remote
+bash sync-directory.sh --push
+
+# 自定义种子或 SOCKS
+SEED_ONION=<种子洋葱地址> TOR_SOCKS_PORT=9050 bash sync-directory.sh --out nodes.json
+```
+
+可以把 `sync-directory.sh --push` 放进 cron/定时任务，定期把最新节点列表同步到 GitHub 仓库。
+
+## 备份与恢复
+
+```bash
+bash backup.sh ~/onion-backups        # 备份数据库、附件、hs/ 隐藏服务密钥、fed/ 联邦密钥、config.env、peers.json、admin.txt 等
+bash restore.sh <备份.tar.gz> --force  # 恢复前会自动备份当前数据并短暂停止服务
+```
+
+**务必离线备份 `hs/`（决定 `.onion` 地址）和 `fed/key.json`（联邦身份）**，丢失后地址和节点身份无法恢复。
+
+## 日常命令
+
+```bash
+cd ~/onion-mail
+bash start.sh                      # 启动 Tor + mail.py + watchdog
+python3 admin_cli.py users         # 用户列表
+python3 admin_cli.py quota <用户> 500MB
+python3 admin_cli.py queue         # 投递队列
+python3 admin_cli.py retry all     # 重试失败邮件
+bash backup.sh ~/onion-backups
+curl -s http://127.0.0.1:8100/_health
+```
+
+## Thunderbird 配置
+
+- 代理：SOCKS `127.0.0.1:9050`，SOCKS v5，开启远程 DNS
+- IMAP：`<你的洋葱地址>` 端口 `143`（或自定义 IMAP 端口），无加密，普通密码，用户名 `用户名`
+- SMTP：`<你的洋葱地址>` 端口 `25`（隐藏服务对外 SMTP 端口），无加密，普通密码，用户名 `用户名`
+- 洋葱地址见 `hs/hostname`
+
+## 目录结构
+
+```
+.
+├── mail.py              # 主程序：Web 邮箱 + SMTP 入站/出站队列 + 联邦 + 种子目录
+├── mailproto.py         # POP3 / IMAP 精简实现
+├── fedcrypto.py         # 纯 Python Ed25519（RFC 8032）
+├── admin_cli.py         # 管理命令行（配额、队列、重试、自动清理）
+├── static/              # 前端样式/脚本与内置 OpenPGP.js
+├── docs/FEDERATION.md   # 联邦协议 v1 规范
+├── install-termux.sh    # 旧手机/Termux 一键安装脚本
+├── sync-directory.sh    # 同步种子目录到 nodes.json（可 --push）
+├── nodes.json           # 公共节点目录公开镜像
+├── start.sh             # 启动 Tor / mail.py / watchdog
+├── watchdog.sh          # 健康检查、自动重启、日志轮转
+├── netmode.sh           # Snowflake / 局域网网桥自动切换
+├── backup.sh / restore.sh
+├── relays.json          # 传统洋葱邮局域名映射
+└── config.env           # 运行时配置（不提交，由安装脚本生成）
+```
+
+运行时会生成（均不提交）：`mail.db`、`session.key`、`hs/`、`fed/`、`tor-data/`、`attachments/`、`oneshots/`、`peers.json`、`admin.txt`、`config.env`、`*.log`、`*.pid`。
+
+## 安全与隐私说明
+
+- 所有邮件和密钥数据保存在本机；隐藏服务只暴露 Web（80）、SMTP（25）、POP3（110）、IMAP（143），服务本身监听 `127.0.0.1`。
+- 私钥（PGP）只保存在用户浏览器 `localStorage`，不会上传或跨节点传输；服务器只保存公钥。
+- 联邦入站强制验签（已登记节点未签名邮件会被拒收），支持幂等去重与按来源限速；`allowlist` 模式只接受已登记节点。
+- 公共节点目录只包含节点公开元数据，节点可自行选择不加入公共目录（`--no-announce` 或 `FED_ANNOUNCE=0`）。
+- 本项目不是通用 MTA，不支持 DMARC/SPF/DKIM；向传统公共邮局外发可能被对方拒收。
+- 请勿提交 `config.env`、`hs/`、`fed/key.json`、`mail.db`、`session.key`、`admin.txt` 等敏感文件（已写入 `.gitignore`）。
+
+## 许可证
+
+本项目代码采用 [MIT](LICENSE) 许可证。内置的 `static/openpgp.min.js`（OpenPGP.js v5.11.0）为 LGPL-3.0 许可，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

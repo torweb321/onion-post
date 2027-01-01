@@ -136,13 +136,22 @@ list_base_pids() {
 import os, sys
 base = os.path.realpath(sys.argv[1])
 me = os.getpid()
+exclude = {me}
+p = os.getppid()
+while p > 1 and p not in exclude:
+    exclude.add(p)
+    try:
+        stat = open(f"/proc/{p}/stat", encoding="utf-8", errors="replace").read()
+        p = int(stat.rsplit(")", 1)[1].split()[1])
+    except Exception:
+        break
 if not os.path.isdir("/proc"):
     sys.exit(0)
 for name in os.listdir("/proc"):
     if not name.isdigit():
         continue
     pid = int(name)
-    if pid == me:
+    if pid in exclude:
         continue
     try:
         cmd = open(f"/proc/{pid}/cmdline", "rb").read().replace(b"\0", b" ").decode("utf-8", "replace").strip()
@@ -155,15 +164,21 @@ for name in os.listdir("/proc"):
     if not parts:
         continue
     prog = os.path.basename(parts[0])
-    if prog.startswith("python") and any(os.path.basename(p) == "mail.py" for p in parts[1:]):
+    if prog.startswith("python") and any(os.path.basename(a) == "mail.py" for a in parts[1:]):
         print(pid)
-    elif prog in ("bash", "sh") and any(os.path.basename(p) in ("watchdog.sh", "netmode.sh", "start.sh") for p in parts[1:]):
-        print(pid)
+    elif prog in ("bash", "sh"):
+        script = None
+        for a in parts[1:]:
+            if a.startswith("-"):
+                continue
+            script = a
+            break
+        if script and os.path.basename(script) in ("watchdog.sh", "netmode.sh", "start.sh"):
+            print(pid)
     elif prog == "tor":
         print(pid)
-    elif "snowflake-client" in prog or any("snowflake-client" in p for p in parts):
-        if "snowflake-client.log" in cmd or base in cmd:
-            print(pid)
+    elif prog == "snowflake-client":
+        print(pid)
 PY
 }
 
@@ -367,6 +382,10 @@ make_backup() {
   if [ ! -f "$BASE/backup.sh" ]; then
     echo "错误: 找不到 backup.sh，无法创建卸载前备份；确认直接卸载请加 --no-backup。" >&2
     exit 1
+  fi
+  if [ ! -f "$BASE/mail.db" ]; then
+    echo "==> 未找到 mail.db，跳过卸载前备份（仅清理残留运行时文件）"
+    return 0
   fi
   echo "==> 创建卸载前备份..."
   local out rc

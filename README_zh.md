@@ -48,7 +48,7 @@
 
 ## 一键安装（Linux / Unix 命令行环境）
 
-只要系统是 Linux 或 Unix 并具备 `bash`、`python3`、`tor`、`curl` 即可安装：任意 Linux 发行版、macOS、旧安卓手机 Termux（无需 root）；Windows 可通过 WSL。把本项目放到一个目录后运行：
+只要系统是 Linux 或 Unix 并具备 `bash`、`python3`、`tor`、`curl` 即可安装：任意 Linux 发行版、macOS、旧安卓手机 Termux（无需 root）；Windows 可通过 WSL。每个节点必须使用唯一的邮件域名后缀（安装脚本会随机生成类似 `onionpost1a2b` 的默认值；种子目录会拒绝已被其他节点使用的后缀）。把本项目放到一个目录后运行：
 
 ```bash
 bash install.sh          # 等价于：bash install-termux.sh

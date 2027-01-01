@@ -4183,11 +4183,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(json.dumps({"ok": True, "seed": True}).encode("utf-8"), 200,
                              ctype="application/json; charset=utf-8")
         if domain == DOMAIN.strip().lower():
-            return self.send(json.dumps({"error": "domain is reserved by seed"}).encode("utf-8"), 409,
+            return self.send(json.dumps({"error": "domain is reserved by seed; choose a unique domain"}).encode("utf-8"), 409,
                              ctype="application/json; charset=utf-8")
         dup = q("SELECT onion FROM fed_registry WHERE domain=? AND onion<>?", (domain, onion), one=True)
         if dup:
-            return self.send(json.dumps({"error": "domain already registered by another node"}).encode("utf-8"), 409,
+            return self.send(json.dumps({"error": "domain already registered by another node; choose a unique domain"}).encode("utf-8"), 409,
                              ctype="application/json; charset=utf-8")
         now = time.time()
         with _FED_ANNOUNCE_LOCK:

@@ -2,7 +2,7 @@
 # Onion Post（洋葱驿站）一键安装脚本（Termux / Linux / macOS 等命令行环境）
 # 用法: bash install-termux.sh [选项]（也可用 bash install.sh）
 #   -y, --yes                 全部使用默认值，非交互安装
-#   --domain <后缀>           邮局短域名后缀（如 onionpost；装好后不可修改）
+#   --domain <后缀>           邮局短域名后缀（每个节点需唯一，如 yourname；装好后不可修改）
 #   --name <显示名称>         邮局显示名称（留空为默认“洋葱驿站 / Onion Post”）
 #   --admin <用户名>          管理员用户名（默认 admin）
 #   --admin-password <密码>   管理员密码（非交互时省略则随机生成）
@@ -489,7 +489,8 @@ fi
 if [ "$RESTORED" != "1" ]; then
   if [ "$SET_DOMAIN" != "1" ]; then
     while true; do
-      ask_var DOMAIN "邮局短域名后缀（用户地址为 用户名@后缀；装好后不可修改）" "onionpost"
+      DEFAULT_DOMAIN="onionpost$(printf '%04x%04x' $RANDOM $RANDOM)"
+      ask_var DOMAIN "邮局短域名后缀（用户地址为 用户名@后缀；每个节点需唯一，装好后不可修改）" "$DEFAULT_DOMAIN"
       DOMAIN="$(printf '%s' "$DOMAIN" | tr 'A-Z' 'a-z' | tr -d ' ')"
       if valid_domain "$DOMAIN"; then break; fi
       echo "后缀格式不对：只能用小写字母/数字/点/连字符，2-40 位，不能以 .onion 结尾。"

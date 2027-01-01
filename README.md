@@ -48,7 +48,7 @@ Donations are optional and help cover node hosting, development and maintenance.
 
 ## One-click install (Linux / Unix command line)
 
-Works on any Linux or Unix system with `bash`, `python3`, `tor` and `curl` — Termux on an old Android phone (no root), any Linux distribution, or macOS; on Windows use WSL. Place this project in a folder and run:
+Works on any Linux or Unix system with `bash`, `python3`, `tor` and `curl` — Termux on an old Android phone (no root), any Linux distribution, or macOS; on Windows use WSL. Each node must use a unique mail domain suffix (the installer generates a random default such as `onionpost1a2b`; the seed directory rejects a suffix already used by another node). Place this project in a folder and run:
 
 ```bash
 bash install.sh          # same as: bash install-termux.sh

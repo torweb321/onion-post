@@ -475,6 +475,47 @@ TR = {
     "注册已开放": "Registration opened",
     "注册已关闭": "Registration closed",
     "账号已被禁用": "Account disabled",
+    "洋葱驿站 — 匿名邮箱": "Onion Post — Anonymous Mailbox",
+    "无需手机号和真实邮箱的匿名邮箱，通过 Tor 网络访问。": "An anonymous mailbox that needs no phone number or real email address, accessed over Tor.",
+    "跳到主要内容": "Skip to main content",
+    "匿名邮箱": "Anonymous Mailbox",
+    "顶部导航": "Top navigation",
+    "了解项目": "About the project",
+    "Tor 匿名邮箱 · 无需手机号": "Tor anonymous mailbox · No phone number",
+    "一个简单、私密的": "A simple, private",
+    "洋葱驿站是一个运行在 Tor 网络上的匿名邮箱。无需手机号、真实邮箱或个人信息，注册一个用户名，就可以开始收发邮件。": "Onion Post is an anonymous mailbox that runs on the Tor network. No phone number, real email address, or personal details required — pick a username and start sending mail.",
+    "注册账号": "Create account",
+    "登录邮箱": "Log in",
+    "仅需用户名和密码 · 无需手机号或真实邮箱": "Just a username and password · No phone number or real email needed",
+    "隐私特性": "Privacy features",
+    "你的隐私，从注册开始": "Privacy starts at sign-up",
+    "只收集运行邮箱所必需的信息": "Only the information needed to run your mailbox",
+    "不需要手机号或真实邮箱": "No phone number or real email address",
+    "不显示广告，不加载追踪脚本": "No ads and no tracking scripts",
+    "通过 Tor 隐藏服务访问": "Accessed through a Tor hidden service",
+    "可选 OpenPGP 端到端加密": "Optional OpenPGP end-to-end encryption",
+    "邮箱数据保存在当前节点上": "Mailbox data is stored on this node",
+    "为什么选择洋葱驿站": "Why Onion Post",
+    "简单、私密、属于你的邮箱": "Simple, private, and yours",
+    "匿名注册": "Anonymous sign-up",
+    "只需要一个用户名和密码，不需要手机号、邮箱地址或真实姓名。": "All you need is a username and password — no phone number, email address, or real name.",
+    "隐私优先": "Privacy first",
+    "通过 Tor 隐藏服务访问，不暴露你的真实 IP；页面不包含广告和追踪脚本。": "Access through a Tor hidden service without exposing your real IP; pages contain no ads or tracking scripts.",
+    "联邦互通": "Federated mail",
+    "可以和其他洋葱驿站节点上的用户互相收发邮件，也可通过标准邮件客户端使用。": "Exchange mail with users on other Onion Post nodes, or use it from a standard mail client.",
+    "如何开始": "Getting started",
+    "三步开始使用": "Get started in three steps",
+    "设置用户名和密码，保存好系统生成的恢复码。": "Choose a username and password, and save the recovery codes generated for you.",
+    "使用用户名和密码登录，进入你的匿名收件箱。": "Log in with your username and password to open your anonymous inbox.",
+    "开始通信": "Start writing",
+    "写邮件、添加附件，与朋友或其他节点用户保持联系。": "Write messages, add attachments, and stay in touch with friends and other nodes.",
+    "使用前请了解": "Before you start",
+    "请务必保存好恢复码：忘记密码时，需要通过恢复码重置。不要在普通浏览器中直接打开 .onion 地址，请使用 Tor Browser。": "Keep your recovery codes safe: you need them to reset your password if you forget it. Do not open .onion addresses in a regular browser — use Tor Browser.",
+    "准备好拥有一个匿名邮箱了吗？": "Ready for your anonymous mailbox?",
+    "注册只需要一个用户名和密码。": "Signing up only takes a username and a password.",
+    "洋葱驿站 · 匿名邮箱": "Onion Post · Anonymous Mailbox",
+    "页脚导航": "Footer navigation",
+    "了解项目与自建节点": "About the project & self-hosting",
 }
 
 
@@ -2263,6 +2304,278 @@ def js_confirm_text(text):
     return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
 
 
+_HOME_CSS = """:root {
+  --bg: #070a12;
+  --bg-alt: #090e1a;
+  --panel: #0d1426;
+  --panel-2: #111a30;
+  --line: #22304f;
+  --line-soft: #17233c;
+  --fg: #e9eefb;
+  --muted: #9aa9c7;
+  --dim: #6d7d9f;
+  --acc: #7ef29b;
+  --acc-ink: #05160c;
+  --amber: #ffcc44;
+  --blue: #6c9cff;
+  --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --wrap: 1060px;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  color: var(--fg);
+  font-family: var(--sans);
+  font-size: 16px;
+  line-height: 1.7;
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(900px 520px at 78% -8%, rgba(126, 242, 155, .10), transparent 62%),
+    radial-gradient(700px 420px at 4% 18%, rgba(108, 156, 255, .08), transparent 62%);
+  background-repeat: no-repeat;
+  overflow-x: hidden;
+}
+a { color: var(--acc); text-decoration: none; }
+a:hover { color: #a6f7b8; }
+:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
+.skip {
+  position: absolute;
+  left: 12px;
+  top: -60px;
+  z-index: 200;
+  padding: 10px 14px;
+  background: var(--acc);
+  color: var(--acc-ink);
+  border-radius: 6px;
+  font-family: var(--mono);
+  font-size: .8rem;
+}
+.skip:focus { top: 10px; }
+.wrap { width: min(100% - 36px, var(--wrap)); margin-inline: auto; }
+.top {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: rgba(7, 10, 18, .86);
+  border-bottom: 1px solid var(--line-soft);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+.top-in { min-height: 66px; display: flex; align-items: center; gap: 18px; }
+.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--fg); flex: none; }
+.brand:hover { color: var(--fg); }
+.brand-mark { display: inline-flex; color: var(--acc); filter: drop-shadow(0 0 10px rgba(126, 242, 155, .28)); }
+.brand-text { display: flex; flex-direction: column; line-height: 1.15; }
+.brand-text strong { font-family: var(--mono); font-size: .96rem; letter-spacing: .04em; }
+.brand-text small { color: var(--muted); font-size: .68rem; letter-spacing: .08em; margin-top: 2px; }
+.top-nav { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+.top-link { color: var(--muted); font-size: .85rem; padding: 6px 8px; border-radius: 6px; }
+.top-link:hover { color: var(--acc); }
+.lang {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 38px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: rgba(17, 26, 48, .55);
+  color: var(--fg);
+  font-family: var(--mono);
+  font-size: .75rem;
+  letter-spacing: .04em;
+}
+.lang:hover { border-color: var(--amber); color: var(--amber); }
+.hero { padding: 74px 0 36px; }
+.hero-grid { display: grid; grid-template-columns: minmax(0, 1.06fr) minmax(0, .94fr); gap: 52px; align-items: center; }
+.hero-grid > * { min-width: 0; }
+.eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0 0 16px;
+  color: var(--acc);
+  font-family: var(--mono);
+  font-size: .73rem;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.eyebrow .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--acc); box-shadow: 0 0 10px rgba(126, 242, 155, .75); flex: none; }
+.hero h1 { margin: 0 0 20px; font-size: clamp(2.45rem, 5vw, 3.95rem); line-height: 1.1; font-weight: 800; letter-spacing: -.025em; }
+.hero h1 .accent { display: block; color: var(--acc); text-shadow: 0 0 34px rgba(126, 242, 155, .22); }
+html[lang="en"] .hero h1 { font-size: clamp(2.2rem, 4.2vw, 3.35rem); letter-spacing: -.03em; }
+.lede { margin: 0 0 28px; color: var(--muted); font-size: 1.05rem; line-height: 1.8; max-width: 56ch; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 13px 20px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-weight: 650;
+  font-size: .94rem;
+  line-height: 1.2;
+  text-decoration: none;
+  transition: transform .18s ease, border-color .18s ease, background .18s ease, color .18s ease;
+}
+.btn.primary { background: var(--acc); color: var(--acc-ink); box-shadow: 0 0 0 1px rgba(126, 242, 155, .28), 0 12px 32px rgba(126, 242, 155, .15); }
+.btn.primary:hover { background: #96f7ae; color: var(--acc-ink); transform: translateY(-1px); }
+.btn.ghost { background: rgba(17, 26, 48, .66); color: var(--fg); border-color: var(--line); }
+.btn.ghost:hover { border-color: var(--acc); color: var(--acc); transform: translateY(-1px); }
+.fine { margin: 16px 0 0; color: var(--dim); font-size: .8rem; letter-spacing: .02em; }
+.card {
+  background: linear-gradient(180deg, rgba(17, 26, 48, .88), rgba(10, 15, 28, .9));
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 24px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, .42), 0 0 0 1px rgba(126, 242, 155, .04);
+  position: relative;
+  overflow: hidden;
+}
+.card::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 1px; background: linear-gradient(90deg, transparent, rgba(126, 242, 155, .5), transparent); }
+.card-head { display: flex; align-items: center; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--line-soft); margin-bottom: 16px; }
+.card-head .badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  background: rgba(126, 242, 155, .1);
+  border: 1px solid rgba(126, 242, 155, .25);
+  color: var(--acc);
+  flex: none;
+}
+.card-head strong { display: block; font-size: .98rem; }
+.card-head span { display: block; color: var(--muted); font-size: .78rem; margin-top: 2px; }
+.checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.checks li { display: flex; align-items: flex-start; gap: 10px; color: var(--fg); font-size: .9rem; line-height: 1.55; }
+.checks li::before {
+  content: "✓";
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: rgba(126, 242, 155, .12);
+  border: 1px solid rgba(126, 242, 155, .3);
+  color: var(--acc);
+  font-size: .72rem;
+  font-weight: 700;
+  flex: none;
+  margin-top: 1px;
+}
+.card-foot { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line-soft); color: var(--dim); font-size: .78rem; }
+.section { padding: 64px 0; }
+.section-alt { background: rgba(9, 14, 26, .55); border-top: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft); }
+.sec-head { margin-bottom: 30px; }
+.sec-head .eyebrow { margin-bottom: 10px; }
+.sec-head h2 { margin: 0; font-size: clamp(1.65rem, 3vw, 2.15rem); line-height: 1.25; letter-spacing: -.015em; }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.feat { background: var(--panel); border: 1px solid var(--line); border-radius: 13px; padding: 22px; }
+.feat .ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: rgba(126, 242, 155, .09);
+  border: 1px solid rgba(126, 242, 155, .22);
+  color: var(--acc);
+  margin-bottom: 14px;
+}
+.feat h3 { margin: 0 0 8px; font-size: 1.02rem; }
+.feat p { margin: 0; color: var(--muted); font-size: .88rem; line-height: 1.75; }
+.steps-list { list-style: none; margin: 0; padding: 0; }
+.step { background: var(--panel); border: 1px solid var(--line); border-radius: 13px; padding: 22px; position: relative; }
+.step .num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--acc);
+  color: var(--acc-ink);
+  font-family: var(--mono);
+  font-weight: 700;
+  font-size: .85rem;
+  margin-bottom: 14px;
+}
+.step h3 { margin: 0 0 8px; font-size: 1.02rem; }
+.step p { margin: 0; color: var(--muted); font-size: .88rem; line-height: 1.75; }
+.notice-wrap { padding: 0 0 64px; }
+.notice { display: flex; gap: 16px; align-items: flex-start; padding: 20px 22px; border: 1px solid rgba(255, 204, 68, .32); border-radius: 13px; background: rgba(255, 204, 68, .055); }
+.notice-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgba(255, 204, 68, .15);
+  border: 1px solid rgba(255, 204, 68, .4);
+  color: var(--amber);
+  font-family: var(--mono);
+  font-weight: 700;
+  flex: none;
+}
+.notice h2 { margin: 0 0 6px; font-size: .98rem; color: var(--amber); }
+.notice p { margin: 0; color: var(--muted); font-size: .88rem; line-height: 1.75; }
+.cta { padding: 0 0 68px; }
+.cta-in {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 28px 30px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(126, 242, 155, .10), rgba(13, 20, 38, .92) 55%);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, .35);
+}
+.cta h2 { margin: 0 0 4px; font-size: clamp(1.35rem, 2.5vw, 1.75rem); line-height: 1.3; }
+.cta p { margin: 0; color: var(--muted); font-size: .9rem; }
+.foot { border-top: 1px solid var(--line-soft); padding: 24px 0 30px; color: var(--dim); font-size: .8rem; }
+.foot-in { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.foot nav { display: flex; gap: 16px; flex-wrap: wrap; }
+.foot a { color: var(--muted); }
+.foot a:hover { color: var(--acc); }
+@media (max-width: 860px) {
+  .hero { padding: 52px 0 30px; }
+  .hero-grid { grid-template-columns: 1fr; gap: 32px; }
+  .grid3 { grid-template-columns: 1fr; }
+  .section { padding: 50px 0; }
+  .notice-wrap { padding-bottom: 50px; }
+  .cta { padding-bottom: 52px; }
+  .cta-in { align-items: flex-start; flex-direction: column; padding: 24px; }
+}
+@media (max-width: 560px) {
+  .wrap { width: min(100% - 28px, var(--wrap)); }
+  .brand-text small { display: none; }
+  .top-link { display: none; }
+  .hero h1 { font-size: clamp(2.05rem, 10.5vw, 2.7rem); }
+  html[lang="en"] .hero h1 { font-size: clamp(1.95rem, 9.8vw, 2.55rem); }
+  .lede { font-size: .96rem; }
+  .actions { align-items: stretch; }
+  .actions .btn { flex: 1 1 100%; }
+  .card { padding: 20px; }
+  .cta-in .actions { width: 100%; }
+  .foot-in { align-items: flex-start; flex-direction: column; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+"""
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "OnionPost/1.0"
 
@@ -2397,8 +2710,8 @@ class Handler(BaseHTTPRequestHandler):
             if u:
                 return self.see_other("/inbox")
             host = (self.headers.get("Host") or "").split(":")[0].strip().lower().rstrip(".")
-            if host.endswith(".onion") and os.path.exists(os.path.join(SITE_DIR, "index.html")):
-                return self.page_site("", root=True)
+            if host.endswith(".onion"):
+                return self.page_home()
             return self.see_other("/login")
         if path in ("/.well-known/onionpost.json", "/federation.json"):
             return self.page_federation_json()
@@ -3078,6 +3391,183 @@ class Handler(BaseHTTPRequestHandler):
             msg_html = f'<p style="color:{color}">{html.escape(msg)}</p>'
         body = msg_html + extra + self._admin_tabs(tab) + content
         return self.send(layout(t("管理"), body, u))
+
+    def page_home(self):
+        esc = html.escape
+        zh = get_lang() == "zh"
+        html_lang = "zh-CN" if zh else "en"
+        alt_lang = "EN" if zh else "中文"
+        lang_link = "/lang/%s?next=/" % ("en" if zh else "zh")
+        doc = f'''<!doctype html>
+<html lang="{html_lang}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{esc(t("洋葱驿站 — 匿名邮箱"))}</title>
+  <meta name="description" content="{esc(t("无需手机号和真实邮箱的匿名邮箱，通过 Tor 网络访问。"))}">
+  <meta name="theme-color" content="#070a12">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23070a12'/%3E%3Crect x='12' y='2' width='8' height='4' fill='%237ef29b'/%3E%3Crect x='8' y='6' width='16' height='4' fill='%237ef29b'/%3E%3Crect x='4' y='10' width='24' height='16' fill='%237ef29b'/%3E%3Crect x='8' y='26' width='16' height='4' fill='%237ef29b'/%3E%3Crect x='14' y='8' width='4' height='16' fill='%23ffcc44'/%3E%3C/svg%3E">
+  <style>
+{_HOME_CSS}
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main">{esc(t("跳到主要内容"))}</a>
+  <header class="top">
+    <div class="wrap top-in">
+      <a class="brand" href="/" aria-label="{esc(t("洋葱驿站"))}">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="32" height="32" shape-rendering="crispEdges">
+            <rect x="12" y="2" width="8" height="4" fill="currentColor"/>
+            <rect x="8" y="6" width="16" height="4" fill="currentColor"/>
+            <rect x="4" y="10" width="24" height="16" fill="currentColor"/>
+            <rect x="8" y="26" width="16" height="4" fill="currentColor"/>
+            <rect x="10" y="12" width="4" height="12" fill="#070a12" opacity=".45"/>
+            <rect x="18" y="12" width="4" height="12" fill="#070a12" opacity=".45"/>
+            <rect x="14" y="8" width="4" height="16" fill="#ffcc44"/>
+          </svg>
+        </span>
+        <span class="brand-text">
+          <strong>{esc(t("洋葱驿站"))}</strong>
+          <small>{esc(t("匿名邮箱"))}</small>
+        </span>
+      </a>
+      <nav class="top-nav" aria-label="{esc(t("顶部导航"))}">
+        <a class="top-link" href="/site/">{esc(t("了解项目"))}</a>
+        <a class="lang" href="{esc(lang_link)}" aria-label="{esc(t("切换语言"))}">{esc(alt_lang)}</a>
+      </nav>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow"><span class="dot"></span>{esc(t("Tor 匿名邮箱 · 无需手机号"))}</p>
+          <h1>{esc(t("一个简单、私密的"))}<span class="accent">{esc(t("匿名邮箱"))}</span></h1>
+          <p class="lede">{esc(t("洋葱驿站是一个运行在 Tor 网络上的匿名邮箱。无需手机号、真实邮箱或个人信息，注册一个用户名，就可以开始收发邮件。"))}</p>
+          <div class="actions">
+            <a class="btn primary" href="/register">{esc(t("注册账号"))}</a>
+            <a class="btn ghost" href="/login">{esc(t("登录邮箱"))}</a>
+          </div>
+          <p class="fine">{esc(t("仅需用户名和密码 · 无需手机号或真实邮箱"))}</p>
+        </div>
+        <aside class="card" aria-label="{esc(t("隐私特性"))}">
+          <div class="card-head">
+            <span class="badge" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+            </span>
+            <div>
+              <strong>{esc(t("你的隐私，从注册开始"))}</strong>
+              <span>{esc(t("只收集运行邮箱所必需的信息"))}</span>
+            </div>
+          </div>
+          <ul class="checks">
+            <li>{esc(t("不需要手机号或真实邮箱"))}</li>
+            <li>{esc(t("不显示广告，不加载追踪脚本"))}</li>
+            <li>{esc(t("通过 Tor 隐藏服务访问"))}</li>
+            <li>{esc(t("可选 OpenPGP 端到端加密"))}</li>
+          </ul>
+          <div class="card-foot">{esc(t("邮箱数据保存在当前节点上"))}</div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="section section-alt">
+      <div class="wrap">
+        <div class="sec-head">
+          <p class="eyebrow">{esc(t("为什么选择洋葱驿站"))}</p>
+          <h2>{esc(t("简单、私密、属于你的邮箱"))}</h2>
+        </div>
+        <div class="grid3">
+          <article class="feat">
+            <span class="ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 5-6 8-6s6.5 2 8 6"/></svg>
+            </span>
+            <h3>{esc(t("匿名注册"))}</h3>
+            <p>{esc(t("只需要一个用户名和密码，不需要手机号、邮箱地址或真实姓名。"))}</p>
+          </article>
+          <article class="feat">
+            <span class="ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg>
+            </span>
+            <h3>{esc(t("隐私优先"))}</h3>
+            <p>{esc(t("通过 Tor 隐藏服务访问，不暴露你的真实 IP；页面不包含广告和追踪脚本。"))}</p>
+          </article>
+          <article class="feat">
+            <span class="ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>
+            </span>
+            <h3>{esc(t("联邦互通"))}</h3>
+            <p>{esc(t("可以和其他洋葱驿站节点上的用户互相收发邮件，也可通过标准邮件客户端使用。"))}</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap">
+        <div class="sec-head">
+          <p class="eyebrow">{esc(t("如何开始"))}</p>
+          <h2>{esc(t("三步开始使用"))}</h2>
+        </div>
+        <ol class="grid3 steps-list">
+          <li class="step">
+            <span class="num">1</span>
+            <h3>{esc(t("注册账号"))}</h3>
+            <p>{esc(t("设置用户名和密码，保存好系统生成的恢复码。"))}</p>
+          </li>
+          <li class="step">
+            <span class="num">2</span>
+            <h3>{esc(t("登录邮箱"))}</h3>
+            <p>{esc(t("使用用户名和密码登录，进入你的匿名收件箱。"))}</p>
+          </li>
+          <li class="step">
+            <span class="num">3</span>
+            <h3>{esc(t("开始通信"))}</h3>
+            <p>{esc(t("写邮件、添加附件，与朋友或其他节点用户保持联系。"))}</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="notice-wrap">
+      <div class="wrap">
+        <div class="notice">
+          <span class="notice-mark" aria-hidden="true">!</span>
+          <div>
+            <h2>{esc(t("使用前请了解"))}</h2>
+            <p>{esc(t("请务必保存好恢复码：忘记密码时，需要通过恢复码重置。不要在普通浏览器中直接打开 .onion 地址，请使用 Tor Browser。"))}</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="cta">
+      <div class="wrap cta-in">
+        <div>
+          <h2>{esc(t("准备好拥有一个匿名邮箱了吗？"))}</h2>
+          <p>{esc(t("注册只需要一个用户名和密码。"))}</p>
+        </div>
+        <div class="actions">
+          <a class="btn primary" href="/register">{esc(t("注册账号"))}</a>
+          <a class="btn ghost" href="/login">{esc(t("登录邮箱"))}</a>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="foot">
+    <div class="wrap foot-in">
+      <span>{esc(t("洋葱驿站 · 匿名邮箱"))}</span>
+      <nav aria-label="{esc(t("页脚导航"))}">
+        <a href="/login">{esc(t("登录"))}</a>
+        <a href="/register">{esc(t("注册"))}</a>
+        <a href="/site/">{esc(t("了解项目与自建节点"))}</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>'''
+        return self.send(doc.encode("utf-8"))
 
     def page_site(self, rel, root=False):
         rel = urllib.parse.unquote(rel or "").strip("/")

@@ -9,8 +9,8 @@
 - **主官网（GitHub Pages）**：https://torweb321.github.io/onion-post/
 - **洋葱镜像（手机种子节点）**：http://hjgpdipiedartwqgrzjnwluwieyrvdioaimvds7fdnigajjvw2xy4cid.onion/site/
 - 电脑节点在线时也可访问：http://lm4iefzms6bqr5kembc4s3yebick453m4eoo22k2qd4w2i7gu3edprqd.onion/site/
-- **洋葱节点根路径落地页**：未登录用户打开 `/` 会看到官网落地页，页面提供“登录 / 注册”按钮，分别跳转到 `/login` 和 `/register`；已登录用户打开 `/` 仍进入 `/inbox`。
-- 任何运行新版 mail.py 且目录中带有 site/ 的节点，都会在 `/site/` 提供同一份官网镜像；本地或非洋葱 Host 访问 `/` 仍跳转到登录页。
+- **洋葱节点根路径（用户主页）**：未登录用户打开 `/` 会看到面向普通用户的简洁主页，突出“注册账号 / 登录邮箱”按钮（分别跳转到 `/register` 和 `/login`），并保留“了解项目”链接跳转到 `/site/`；主页支持中英文，禁用 JavaScript 也能正常显示。已登录用户打开 `/` 仍进入 `/inbox`。
+- `/site/` 保留完整的项目官网与自建说明，任何运行新版 mail.py 且目录中带有 site/ 的节点都会在 `/site/` 提供同一份官网镜像；本地或非洋葱 Host 访问 `/` 仍跳转到登录页。
 
 
 ## 功能特性

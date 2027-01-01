@@ -267,6 +267,12 @@ bash backup.sh ~/onion-backups        # 备份数据库、附件、hs/ 隐藏服
 bash restore.sh <备份.tar.gz> --force  # 恢复前会自动备份当前数据并短暂停止服务
 ```
 
+`watchdog.sh` 每天自动运行一次 `backup.sh`，保留最近 10 份备份。如果 `backup-recipient.txt` 里配置了 `age` 公钥，`backup.sh` 还会生成加密副本到 `/sdcard/onion-backups/onionpost-latest.tar.gz.age`（Termux）；电脑端 `tools/backup-sync.sh` 通过 ADB 拉取，并且只把加密文件推送到私有备份仓库。`age` 私钥必须离线保存，不要放进仓库或节点目录：
+
+```bash
+age -d -i <age.key> onionpost-latest.tar.gz.age > onionpost.tar.gz
+```
+
 **务必离线备份 `hs/`（决定 `.onion` 地址）和 `fed/key.json`（联邦身份）**，丢失后地址和节点身份无法恢复。
 
 ## 卸载

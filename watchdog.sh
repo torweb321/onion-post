@@ -21,7 +21,22 @@ while true; do
     python3 "$BASE/admin_cli.py" autopurge 7 >> "$BASE/autopurge.log" 2>&1 \
       && echo "$today" > "$BASE/.purgeday"
   fi
-  for f in mail.log tor.log snowflake-client.log watchdog.log netmode.log autopurge.log admin_audit.log sync-directory.log; do
+  # 每天一次：自动备份（本地保留 10 份；有公钥时生成 age 加密副本）
+  if [ "$today" != "$(cat "$BASE/.backupday" 2>/dev/null || echo 0)" ]; then
+    if bash "$BASE/backup.sh" "$HOME/onion-backups" >> "$BASE/backup.log" 2>&1; then
+      echo "$today" > "$BASE/.backupday"
+    fi
+  fi
+  # 电脑端：定期把手机加密备份同步到私有仓库
+  if [ -x "$BASE/tools/backup-sync.sh" ]; then
+    now=$(date +%s)
+    last_sync=$(cat "$BASE/.backupsynctime" 2>/dev/null || echo 0)
+    if [ $((now - last_sync)) -ge 900 ]; then
+      echo "$now" > "$BASE/.backupsynctime"
+      bash "$BASE/tools/backup-sync.sh" >> "$BASE/backup-sync.log" 2>&1 || true
+    fi
+  fi
+  for f in mail.log tor.log snowflake-client.log watchdog.log netmode.log autopurge.log admin_audit.log sync-directory.log backup.log backup-sync.log; do
     if [ -f "$f" ]; then
       sz=$(wc -c < "$f" 2>/dev/null || echo 0)
       if [ "$sz" -gt 5242880 ]; then

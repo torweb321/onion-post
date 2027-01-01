@@ -31,5 +31,8 @@ onion-backups/
 .netstamp
 .netstreak
 .purgeday
+.backupday
+.backupsynctime
+backup-recipient.txt
 nodes.local.json
 tools/onionpost-adapter/adapter.json

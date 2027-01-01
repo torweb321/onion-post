@@ -267,6 +267,12 @@ bash backup.sh ~/onion-backups        # backs up DB, attachments, hs/ keys, fed/
 bash restore.sh <backup.tar.gz> --force  # backs up current data first and briefly stops services
 ```
 
+`watchdog.sh` runs `backup.sh` once per day and keeps the latest 10 archives. If `backup-recipient.txt` contains an `age` public key, `backup.sh` also writes an encrypted copy to `/sdcard/onion-backups/onionpost-latest.tar.gz.age` (Termux); `tools/backup-sync.sh` on a computer pulls it over ADB and pushes only the encrypted file to a private backup repository. Keep the `age` private key offline, never in the repository or node directory:
+
+```bash
+age -d -i <age.key> onionpost-latest.tar.gz.age > onionpost.tar.gz
+```
+
 **Always back up `hs/` (determines the `.onion` address) and `fed/key.json` (federation identity) offline** — they cannot be recovered if lost.
 
 ## Uninstall

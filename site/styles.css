@@ -547,6 +547,7 @@ html[data-lang="en"] .hero h1 {
 .code-block .copy-btn { position: absolute; top: 10px; right: 10px; }
 .code-hint { margin: 0; color: var(--dim); font-size: .77rem; line-height: 1.62; }
 .install-more { margin: 28px 0 0; text-align: right; font-family: var(--mono); font-size: .8rem; }
+.community-note { margin: 18px 0 0; color: var(--muted); font-size: .85rem; }
 .install-more a { border-bottom: 1px dotted var(--acc); padding-bottom: 2px; }
 
 /* Nodes */

@@ -14,6 +14,14 @@
 - 官网提供静态中文页 `index.html` 和英文页 `index_en.html`，语言切换与节点目录在禁用 JavaScript 时也能正常使用；邮箱内部界面的图标使用 CSS/PNG 实现，不依赖 SVG。
 
 
+## 社区
+
+- **SimpleX 群组**：https://smp16.simplex.im/g#DPrh7ZNFcFrrQBZekxwqxXH_W4CnbhbiYjUGq-BlU0g
+- **SimpleX 联系管理员**：https://smp16.simplex.im/a#hTQZY7BG5mIpTasffZ0TkfVK2KRTBkzBuNviYTSfU3A
+- **GitHub Issues**：https://github.com/torweb321/onion-post/issues
+
+需要先安装 SimpleX Chat；群组链接用于加入公开群组，联系人链接用于私信管理员。
+
 ## 功能特性
 
 - **匿名邮箱**：Tor v3 隐藏服务，无需公网 IP、域名或端口映射

@@ -14,6 +14,14 @@ A self-hosted anonymous mail system running over Tor Hidden Services: pure Pytho
 - The website ships static Chinese (`index.html`) and English (`index_en.html`) pages, so language switching and the node directory work with JavaScript disabled; mailbox UI icons use CSS/PNG instead of SVG.
 
 
+## Community
+
+- **SimpleX group**: https://smp16.simplex.im/g#DPrh7ZNFcFrrQBZekxwqxXH_W4CnbhbiYjUGq-BlU0g
+- **SimpleX contact (maintainer)**: https://smp16.simplex.im/a#hTQZY7BG5mIpTasffZ0TkfVK2KRTBkzBuNviYTSfU3A
+- **GitHub Issues**: https://github.com/torweb321/onion-post/issues
+
+Install SimpleX Chat first; the group link joins the public group, and the contact link starts a private chat with the maintainer.
+
 ## Features
 
 - **Anonymous mailbox**: Tor v3 hidden service, no public IP, domain or port forwarding required

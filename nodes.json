@@ -1,0 +1,32 @@
+{
+  "protocol": "onionpost-federation",
+  "version": 1,
+  "kind": "directory",
+  "seed": "hjgpdipiedartwqgrzjnwluwieyrvdioaimvds7fdnigajjvw2xy4cid.onion",
+  "updated": 1798768617.7498136,
+  "nodes": [
+    {
+      "name": "onionpost",
+      "domain": "onionpost",
+      "onion": "hjgpdipiedartwqgrzjnwluwieyrvdioaimvds7fdnigajjvw2xy4cid.onion",
+      "key_id": "f56fb8390da5eb6f",
+      "fed_key": "WBTb52WsdK8VWvMHqxg5R3hqHjOjW+XVDQq0sG7c/YU=",
+      "smtp_port": 25,
+      "policy": "open",
+      "verified_at": 1798768617.7522776,
+      "status": "ok",
+      "seed": true
+    },
+    {
+      "name": "onionpostpc",
+      "domain": "onionpostpc",
+      "onion": "keznbefn3mqvpf5on6pqrx4ojj53k5dqeex44ups45mdr5qg3kx6lvad.onion",
+      "key_id": "ec96ecf249c7fe03",
+      "fed_key": "t7XBUX3tkob8deNXYNCZSs4LBdU4WytoWoBWyDR26DQ=",
+      "smtp_port": 25,
+      "policy": "open",
+      "verified_at": 1798768404.6954808,
+      "status": "ok"
+    }
+  ]
+}

@@ -1,0 +1,3506 @@
+#!/usr/bin/env python3
+"""洋葱驿站 Onion Post：任何人可注册的洋葱内部邮箱。sqlite3 + 标准库，无第三方依赖。"""
+import base64
+import email.utils
+import hashlib
+import hmac
+import html
+import io
+import json
+import os
+import re
+import secrets
+import smtplib
+import socket
+import socketserver
+import sqlite3
+import sys
+import threading
+import time
+import urllib.parse
+import zipfile
+import fedcrypto
+from email.message import EmailMessage
+from email.parser import BytesParser
+from email.policy import default as email_policy
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_config_env():
+    """读取同目录 config.env（KEY=VALUE），不覆盖已存在的环境变量。"""
+    try:
+        with open(os.path.join(BASE, "config.env"), encoding="utf-8") as fh:
+            for ln in fh:
+                ln = ln.strip()
+                if not ln or ln.startswith("#") or "=" not in ln:
+                    continue
+                k, _, v = ln.partition("=")
+                k, v = k.strip(), v.strip().strip('"').strip("'")
+                if k and k not in os.environ:
+                    os.environ[k] = v
+    except OSError:
+        pass
+
+
+_load_config_env()
+DB = os.path.join(BASE, "mail.db")
+KEY_FILE = os.path.join(BASE, "session.key")
+ITER = 150000
+TTL = 30 * 24 * 3600
+HOST, PORT = "127.0.0.1", int(os.environ.get("MAIL_PORT", "8100"))
+MAX_BODY = 20000
+MAX_SUBJ = 120
+DAILY_SEND = 200
+REG_PER_HOUR = 30
+NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{2,19}$")
+DOMAIN = os.environ.get("MAIL_DOMAIN", "onionpost").strip().lower()
+NAME = os.environ.get("MAIL_NAME", "").strip()
+SMTP_PORT = int(os.environ.get("MAIL_SMTP_PORT", "2525"))
+SOCKS = (os.environ.get("TOR_SOCKS_HOST", "127.0.0.1"),
+         int(os.environ.get("TOR_SOCKS_PORT", "9050")))
+RELAYS_FILE = os.path.join(BASE, "relays.json")
+PEERS_FILE = os.path.join(BASE, "peers.json")
+STATIC_DIR = os.path.join(BASE, "static")
+
+
+def _asset_version():
+    try:
+        v = 0
+        for f in ("app.css", "app.js"):
+            v = max(v, int(os.path.getmtime(os.path.join(STATIC_DIR, f))))
+        return str(v)
+    except OSError:
+        return "1"
+
+
+ASSET_V = _asset_version()
+ATTACH_DIR = os.path.join(BASE, "attachments")
+ONESHOT_DIR = os.path.join(BASE, "oneshots")
+MAX_ONESHOT_FILE = 100 * 1024 * 1024
+MAX_ONESHOT_TEXT = 100000
+MAX_TRIES = 5
+MAX_ATTACH_BYTES = 10 * 1024 * 1024
+MAX_ATTACH_COUNT = 10
+ALLOWED_EXT = {"jpg", "jpeg", "png", "gif", "pdf", "txt", "zip", "docx", "xlsx"}
+QUOTA_DEFAULT = 200 * 1024 * 1024
+MAX_MSG_BYTES = 20 * 1024 * 1024
+LOGIN_MAX_FAILS = 5
+LOGIN_WINDOW = 600
+LOGIN_FAILS = {}
+
+# ---------- i18n（中文 / English）----------
+_LANG = threading.local()
+LANGS = ("zh", "en")
+
+TR = {
+    # 品牌与导航
+    "洋葱驿站": "Onion Post",
+    "切换语言": "Switch language",
+    "关闭": "Close",
+    "菜单": "Menu",
+    "邮件": "Mail",
+    "工具": "Tools",
+    "账户": "Account",
+    "收件箱": "Inbox",
+    "已发送": "Sent",
+    "写邮件": "Compose",
+    "草稿": "Drafts",
+    "星标": "Starred",
+    "归档": "Archive",
+    "垃圾箱": "Trash",
+    "一次性": "One-time",
+    "搜索": "Search",
+    "节点": "Peers",
+    "导入": "Import",
+    "导出": "Export",
+    "管理": "Admin",
+    "用户": "Users",
+    "恢复码": "Recovery codes",
+    "改密码": "Change password",
+    "退出": "Log out",
+    "星标 {n}": "Starred {n}",
+    "登录": "Log in",
+    "注册": "Register",
+    "已复制": "Copied",
+    # 通用
+    "未找到": "Not found",
+    "上一页": "Previous",
+    "下一页": "Next",
+    "返回": "Back",
+    "删除": "Delete",
+    "恢复": "Restore",
+    "彻底删除": "Delete forever",
+    "取消归档": "Unarchive",
+    "取消星标": "Unstar",
+    "加星标": "Star",
+    "复制": "Copy",
+    "复制地址": "Copy address",
+    "(无主题)": "(no subject)",
+    "返回邮箱": "Back to mailbox",
+    "返回收件箱": "Back to inbox",
+    "{n} 秒前": "{n}s ago",
+    "{n} 分钟前": "{n}m ago",
+    "{n} 小时前": "{n}h ago",
+    # 登录 / 注册 / 重置 / 改密
+    "用户名": "Username",
+    "密码": "Password",
+    "还没有账号？": "No account yet? ",
+    "注册一个": "Create one",
+    "用恢复码重置密码": "Reset password with a recovery code",
+    "用户名（3-20 位小写字母数字 . _ -）": "Username (3-20 chars: a-z 0-9 . _ -)",
+    "密码（至少 8 位）": "Password (at least 8 characters)",
+    "注册后你的地址就是 ": "After signing up, your address will be ",
+    "不需要邮箱或手机号；这里没有你的 IP，也没有找回密码的途径——请自己记牢。": "No email or phone number needed. We don't store your IP, and there's no password recovery — remember your password.",
+    "用户名只能 3-20 位小写字母/数字/. _ -": "Username must be 3-20 chars: lowercase letters, digits, . _ -",
+    "密码至少 8 位": "Password must be at least 8 characters",
+    "算术题答案不对": "Wrong answer to the arithmetic question",
+    "这个用户名已被占用": "That username is already taken",
+    "注册太频繁，请稍后再试": "Too many registrations, try again later",
+    "账号已创建。请立即离线保存以下 8 个恢复码，它们不会再次显示；每个恢复码只能使用一次。": "Account created. Save these 8 recovery codes offline right now; they will not be shown again, and each code works only once.",
+    "进入邮箱": "Go to mailbox",
+    "恢复码，如 ABCD-1234": "Recovery code, e.g. ABCD-1234",
+    "新密码（至少 8 位）": "New password (at least 8 characters)",
+    "重置密码": "Reset password",
+    "没有恢复码？无法找回：匿名邮箱无手机号/备用邮箱。": "No recovery code? Then it can't be recovered: this anonymous mailbox has no phone number or backup email.",
+    "新密码至少 8 位": "New password must be at least 8 characters",
+    "用户名或恢复码不正确": "Wrong username or recovery code",
+    "密码已重置，请用新密码登录": "Password reset, log in with your new password",
+    "尝试太多次，请稍后再试": "Too many attempts, try again later",
+    "用户名或密码不对": "Wrong username or password",
+    "当前密码": "Current password",
+    "修改": "Change",
+    "当前密码不对": "Current password is wrong",
+    # 收件箱 / 已发送 / 写信
+    "我的地址": "My address",
+    "对外：": "External: ",
+    "未读 {n} 封 · 空间 {used} / {quota} · 列表可向左滑：归档 / 删除": "{n} unread · Storage {used} / {quota} · Swipe left on a message: archive / delete",
+    "收件箱是空的": "Inbox is empty",
+    "列表可向左滑：归档 / 删除": "Swipe left on a message: archive / delete",
+    " · 已投递": " · delivered",
+    " · 失败": " · failed",
+    " · 待投递": " · pending",
+    "发给 {to} · {ago}{mark}": "To {to} · {ago}{mark}",
+    "还没发过邮件": "No sent mail yet",
+    "收件人，如 someone@{domain} 或对方洋葱地址": "Recipient, e.g. someone@{domain} or their .onion address",
+    "主题": "Subject",
+    "正文": "Message",
+    "附件（最多 10 个，单个 ≤10MB；支持 jpg/png/gif/pdf/txt/zip/docx/xlsx）": "Attachments (max 10, ≤10MB each; jpg/png/gif/pdf/txt/zip/docx/xlsx)",
+    "使用收件人 OpenPGP 公钥加密": "Encrypt with recipient's OpenPGP public key",
+    "发送": "Send",
+    "保存草稿": "Save draft",
+    "收件人没有 PGP 公钥，无法加密发送": "Recipient has no PGP public key; cannot encrypt",
+    "对方节点未在联邦节点中登记，无法获取其公钥": "Recipient's node is not listed in federation peers; cannot fetch its public key",
+    "无法连接对方节点获取公钥，请稍后重试": "Could not reach the recipient's node to fetch its public key; try again later",
+    "PGP 加密失败: ": "PGP encryption failed: ",
+    "----- 原邮件 -----": "----- Original message -----",
+    "收件人不存在": "Recipient does not exist",
+    "地址格式不对": "Invalid address format",
+    "无法投递：{dom} 不在中继表里。只能发本站 @{domain}，或 relays.json 里登记过的洋葱邮箱": "Cannot deliver: {dom} is not in the relay list. You can only send to @{domain} users here or onion mailboxes listed in relays.json",
+    "收件人不能为空": "Recipient is required",
+    "主题和正文不能都为空": "Subject and body cannot both be empty",
+    "今天的发送数量到上限了": "Daily send limit reached",
+    "不允许的附件类型：{fname}": "Attachment type not allowed: {fname}",
+    "附件过大：{fname}（单个最大 10MB）": "Attachment too large: {fname} (max 10MB each)",
+    "附件数量过多（最多 10 个）": "Too many attachments (max 10)",
+    "你的空间不足，请清理邮件后再试": "Not enough storage space; delete some mail and try again",
+    "对方邮箱空间不足，发不进去": "Recipient's mailbox is full",
+    "保存附件失败，请重试": "Failed to save attachment, try again",
+    # 用户 / 管理
+    "{ago}加入": "joined {ago}",
+    "已用 {used} / {quota} · {ago}": "Used {used} / {quota} · {ago}",
+    "改配额": "Set quota",
+    " · 尝试 {n} 次": " · attempts: {n}",
+    "没有待投递或失败的邮件": "No pending or failed messages",
+    "用户 {n} 个 · 待投递/失败 {m} 封": "{n} users · {m} pending/failed messages",
+    "用户与配额": "Users & quotas",
+    "投递队列": "Delivery queue",
+    "配额格式不对，示例：200MB / 1GB / 1024": "Invalid quota format, e.g. 200MB / 1GB / 1024",
+    "用户不存在": "User not found",
+    "无权操作": "Permission denied",
+    # PGP
+    "已发布公钥（更新于 {t}）": "Public key published (updated {t})",
+    "尚未发布公钥": "No public key published yet",
+    "PGP 状态：": "PGP status: ",
+    "私钥只保存在你的浏览器 localStorage 中（由口令加密），不会上传到服务器；服务器只保存公钥。": "Your private key stays in your browser's localStorage (encrypted with your passphrase) and is never uploaded; the server stores only your public key.",
+    "粘贴 ASCII-armored PGP 公钥": "Paste ASCII-armored PGP public key",
+    "保存公钥": "Save public key",
+    "在浏览器生成 OpenPGP 密钥对": "Generate OpenPGP key pair in browser",
+    "本地私钥备份：": "Local private key backup:",
+    "导出私钥": "Export private key",
+    "导入私钥到浏览器": "Import private key into browser",
+    "PGP 密钥": "PGP key",
+    "不是有效的 ASCII-armored PGP 公钥": "Not a valid ASCII-armored PGP public key",
+    "OpenPGP 库未加载，请刷新页面后重试": "OpenPGP library not loaded; refresh the page and try again",
+    "设置 PGP 私钥口令（用于保护本地私钥）": "Set a passphrase to protect your local PGP private key",
+    "必须设置口令": "A passphrase is required",
+    "正在生成密钥，请稍候…": "Generating key, please wait…",
+    "公钥发布失败 HTTP ": "Failed to publish public key: HTTP ",
+    "密钥已生成并发布公钥": "Key generated and public key published",
+    "生成失败: ": "Generation failed: ",
+    "没有找到本地私钥": "No local private key found",
+    "请选择私钥文件": "Choose a private key file",
+    "私钥已导入浏览器": "Private key imported into browser",
+    "私钥格式错误: ": "Invalid private key: ",
+    # 恢复码
+    "当前保存的可用恢复码：{n} 个。恢复码用于忘记密码时重设密码，每个只能使用一次；生成新恢复码会作废旧恢复码。": "Usable recovery codes saved: {n}. Use a recovery code to reset your password if you forget it; each works only once, and generating new codes invalidates the old ones.",
+    "生成新的 8 个恢复码": "Generate 8 new recovery codes",
+    "请离线保存以下 8 个恢复码，它们不会再次显示。每个恢复码只能使用一次；生成新码会作废旧码。": "Save these 8 recovery codes offline; they will not be shown again. Each code works only once, and generating new codes invalidates the old ones.",
+    # 草稿 / 垃圾箱
+    "草稿 · {to} · {ago}": "Draft · {to} · {ago}",
+    "未填收件人": "No recipient",
+    "没有草稿": "No drafts",
+    "列表可向左滑：删除": "Swipe left to delete",
+    "垃圾箱是空的": "Trash is empty",
+    "彻底删除垃圾箱里的全部邮件？此操作不可恢复": "Delete all messages in Trash forever? This cannot be undone",
+    "清空垃圾箱": "Empty Trash",
+    "共 {n} 封 · 列表可向左滑：恢复 / 彻底删除": "{n} messages · Swipe left: restore / delete forever",
+    # 一次性
+    "创建一次性便签或文件：接收方打开链接一次后，内容立即删除；不论是否打开，过期后自动删除。文件最大 100MB，文字最多 100000 字。": "Create a one-time note or file: the content is deleted as soon as the recipient opens the link once, or automatically after it expires. Max file size 100MB, max 100000 characters of text.",
+    "要发送的一次性文字（可选）": "One-time text to send (optional)",
+    "有效期：": "Expires in: ",
+    "1 小时": "1 hour",
+    "24 小时": "24 hours",
+    "3 天": "3 days",
+    "创建一次性链接": "Create one-time link",
+    "一次性便签/文件": "One-time note / file",
+    "文件超过 100MB 限制": "File exceeds the 100MB limit",
+    "文字内容过长": "Text is too long",
+    "请填写文字或选择文件": "Enter text or choose a file",
+    "创建成功，访问一次后自动销毁（有效期至 {t}）。": "Created. It will be destroyed after one view (expires {t}).",
+    "再建一个": "Create another",
+    "一次性链接已创建": "One-time link created",
+    "链接失效": "Link expired",
+    "链接不存在或已过期": "Link does not exist or has expired",
+    "此一次性便签查看后已自动删除。": "This one-time note has been deleted after viewing.",
+    "一次性便签": "One-time note",
+    # 联邦节点
+    "域名：{domain} · 节点：{onion}": "Domain: {domain} · Node: {onion}",
+    "还没有登记节点": "No peers registered yet",
+    "本地节点洋葱地址：": "Local node onion address: ",
+    "尚未生成": "not generated yet",
+    "节点名称（可选）": "Node name (optional)",
+    "本节点是公共种子目录节点，已登记节点：{n}": "This node is a public seed directory; registered nodes: {n}",
+    "种子目录节点：{s} · 自动上报：{a} · 自动同步节点：{b}": "Seed directory: {s} · Auto announce: {a} · Auto sync peers: {b}",
+    "已启用": "enabled",
+    "未启用": "disabled",
+    "邮件域，如 onionpost2": "Mail domain, e.g. onionpost2",
+    "节点洋葱主机名，以 .onion 结尾": "Node onion hostname ending in .onion",
+    "登记节点": "Register peer",
+    "联邦节点": "Federated peers",
+    "onion 地址必须以 .onion 结尾": "Onion address must end with .onion",
+    "域名无效": "Invalid domain",
+    "该节点已登记": "That peer is already registered",
+    # 导入
+    "上传通过 /export 导出的 ZIP，可导入邮件、草稿和附件。重复导入同一个压缩包会产生重复邮件。": "Upload a ZIP exported via /export to import messages, drafts and attachments. Importing the same archive again creates duplicates.",
+    "开始导入": "Start import",
+    "导入数据": "Import data",
+    "导入失败": "Import failed",
+    "没有收到 ZIP 文件": "No ZIP file received",
+    "ZIP 过大": "ZIP is too large",
+    "导入完成：{m} 封邮件，{a} 个附件，{d} 个草稿。": "Import complete: {m} messages, {a} attachments, {d} drafts.",
+    "导入结果": "Import result",
+    # 搜索 / 归档 / 星标
+    "搜索主题、发件人或正文": "Search subject, sender or body",
+    "没有匹配的邮件": "No matching messages",
+    "共 {n} 封匹配 · 每页 {per} 封": "{n} matches · {per} per page",
+    "没有归档邮件": "No archived messages",
+    "全部取消归档？邮件会回到收件箱": "Unarchive all? Messages will return to the inbox",
+    "全部取消归档": "Unarchive all",
+    "共 {n} 封归档邮件 · 列表可向左滑：取消归档 / 删除": "{n} archived messages · Swipe left: unarchive / delete",
+    "没有加星标的邮件": "No starred messages",
+    "清空全部星标？": "Clear all stars?",
+    "清空星标": "Clear stars",
+    "共 {n} 封星标邮件 · 列表可向左滑：取消星标 / 删除": "{n} starred messages · Swipe left: unstar / delete",
+    # 附件 / 邮件详情
+    "附件不存在": "Attachment not found",
+    "文件缺失": "File missing",
+    "邮件不存在": "Message not found",
+    "邮件详情": "Message",
+    "状态：已投递到对方中继": "Status: delivered to the recipient's relay",
+    "状态：投递失败（{err}）": "Status: delivery failed ({err})",
+    "重试投递": "Retry delivery",
+    "状态：等待投递（尝试 {n} 次{last}）": "Status: waiting for delivery (attempts: {n}{last})",
+    "，上次：{err}": ", last error: {err}",
+    "附件：": "Attachments: ",
+    "发件人 {s} → 收件人 {r} · {ago}": "From {s} → To {r} · {ago}",
+    "回复": "Reply",
+    "转发": "Forward",
+    "[PGP 加密邮件] 请先在 PGP 页面生成或导入私钥": "[PGP encrypted message] Generate or import your private key on the PGP page first",
+    "输入 PGP 私钥口令": "Enter PGP private key passphrase",
+    "[PGP 解密失败] ": "[PGP decryption failed] ",
+    "CSRF 校验失败，请刷新页面后重试": "CSRF check failed; refresh the page and try again",
+    # 联邦协议
+    "无法获取对方节点的发现文档：{err}": "Cannot fetch peer discovery document: {err}",
+    "发现文档中的 onion 地址与填写的不一致": "Onion address in the discovery document does not match",
+    "发现文档中的域名与填写的不一致": "Domain in the discovery document does not match",
+    "对方节点公钥无效": "Peer node public key is invalid",
+    "对方节点不支持 OnionPost 联邦协议": "Peer node does not support the OnionPost federation protocol",
+    "节点策略：{p}": "Node policy: {p}",
+    "开放联邦": "Open federation",
+    "白名单联邦": "Allowlist federation",
+    "公钥指纹：{kid}": "Key ID: {kid}",
+    "校验时间：{ts}": "Verified: {ts}",
+    "当前不可达": "currently unreachable",
+    "本节点公钥指纹：": "This node's key ID: ",
+    "联邦验签通过：{origin}": "Federation signature verified: {origin}",
+    "外部来源（未验签）": "External sender (unverified)",
+}
+
+
+def get_lang():
+    return getattr(_LANG, "lang", "zh")
+
+
+def set_lang(code, path="/"):
+    if code not in LANGS:
+        code = "en"
+    _LANG.lang = code
+    _LANG.path = path or "/"
+
+
+def t(s):
+    return TR.get(s, s) if get_lang() == "en" else s
+
+
+def lang_href():
+    nxt = "en" if get_lang() == "zh" else "zh"
+    return f"/lang/{nxt}?next={urllib.parse.quote(getattr(_LANG, 'path', '/'))}"
+
+
+def onion_host():
+    try:
+        with open(os.path.join(BASE, "hs", "hostname"), encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def domains():
+    """本驿站认可的后缀。"""
+    ds = {DOMAIN, DOMAIN + ".onion"}
+    h = onion_host()
+    if h:
+        ds.add(h)
+    return ds
+
+
+def address(user):
+    """完整邮箱地址，如 alice@onionpost。"""
+    return f"{user}@{DOMAIN}"
+
+
+def strip_domain(raw):
+    """alice@onionpost → alice；外站后缀返回 None。"""
+    raw = (raw or "").strip().lower()
+    if "@" not in raw:
+        return raw
+    local, _, dom = raw.rpartition("@")
+    return local.strip() if dom.strip() in domains() else None
+
+
+def disp(name):
+    """界面展示用：站内用户名补上后缀，外部地址原样显示。"""
+    name = (name or "").strip()
+    return name if "@" in name else address(name)
+
+
+def ext_address(user):
+    """给其他洋葱服务看的地址：必须用完整的 .onion 后缀，短后缀它们不认。"""
+    user = (user or "").strip()
+    if "@" in user:
+        return user
+    h = onion_host()
+    return f"{user}@{h}" if h else address(user)
+
+
+def load_relays():
+    """relays.json: {"mail2tor.email": {"host": "...onion", "port": 25}}"""
+    try:
+        with open(RELAYS_FILE, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def relay_for(dom):
+    dom = (dom or "").lower()
+    rel = load_relays().get(dom)
+    if isinstance(rel, str):
+        rel = {"host": rel, "port": 25}
+    if rel:
+        return rel
+    p = fed_peer_by_domain(dom)
+    if p and p.get("onion"):
+        return {"host": p["onion"], "port": int(p.get("smtp_port") or 25)}
+    return None
+
+
+# ---------- 联邦协议（OnionPost Federation v1）----------
+FED_DIR = os.path.join(BASE, "fed")
+FED_KEY_FILE = os.path.join(FED_DIR, "key.json")
+FED_POLICY_FILE = os.path.join(FED_DIR, "policy.json")
+FED_VERSION = 1
+FED_SMTP_PORT = int(os.environ.get("FED_SMTP_PORT", "25"))
+FED_RATE_PER_HOUR = int(os.environ.get("FED_RATE_PER_HOUR", "60"))
+FED_DISCOVERY_TIMEOUT = int(os.environ.get("FED_DISCOVERY_TIMEOUT", "20"))
+FED_REFRESH_INTERVAL = int(os.environ.get("FED_REFRESH_INTERVAL", "600"))
+FED_DIRECTORY = os.environ.get("FED_DIRECTORY", "0") == "1"
+FED_SEED_NODES = [x.strip().lower() for x in os.environ.get("FED_SEED_NODES", "").split(",") if x.strip()]
+FED_ANNOUNCE = os.environ.get("FED_ANNOUNCE", "1" if FED_SEED_NODES else "0") == "1"
+FED_AUTO_PEERS = os.environ.get("FED_AUTO_PEERS", "0") == "1"
+FED_ANNOUNCE_INTERVAL = int(os.environ.get("FED_ANNOUNCE_INTERVAL", "86400"))
+FED_SEED_SYNC_INTERVAL = int(os.environ.get("FED_SEED_SYNC_INTERVAL", str(FED_REFRESH_INTERVAL)))
+FED_REGISTRY_MAX = int(os.environ.get("FED_REGISTRY_MAX", "500"))
+FED_REGISTRY_REFRESH = int(os.environ.get("FED_REGISTRY_REFRESH", "21600"))
+DOMAIN_LOCK_FILE = os.path.join(FED_DIR, "domain.lock")
+_ONION_RE = re.compile(r"^[a-z2-7]{56}\.onion$")
+_FED_RATE = {}
+_FED_RATE_LOCK = threading.Lock()
+_FED_ANNOUNCE_LAST = {}
+_FED_ANNOUNCE_LOCK = threading.Lock()
+
+
+def domain_lock_check():
+    """首次启动时锁定邮件域后缀；之后配置不一致则拒绝启动。"""
+    os.makedirs(FED_DIR, exist_ok=True)
+    try:
+        os.chmod(FED_DIR, 0o700)
+    except OSError:
+        pass
+    try:
+        with open(DOMAIN_LOCK_FILE, encoding="utf-8") as f:
+            locked = f.read().strip().lower()
+    except OSError:
+        locked = ""
+    if locked and locked != DOMAIN:
+        print(f"[mail] 邮件域后缀已锁定为 {locked}，当前配置为 {DOMAIN}，拒绝启动。", flush=True)
+        print(f"[mail] MAIL_DOMAIN is locked to {locked}; refusing to start with {DOMAIN}.", flush=True)
+        sys.exit(1)
+    if not locked:
+        with open(DOMAIN_LOCK_FILE, "w", encoding="utf-8") as f:
+            f.write(DOMAIN + "\n")
+        try:
+            os.chmod(DOMAIN_LOCK_FILE, 0o600)
+        except OSError:
+            pass
+
+
+def fed_ensure_key():
+    os.makedirs(FED_DIR, exist_ok=True)
+    try:
+        os.chmod(FED_DIR, 0o700)
+    except OSError:
+        pass
+    try:
+        with open(FED_KEY_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+        seed = base64.b64decode(data.get("seed") or "")
+        if len(seed) == 32 and data.get("key_id") and data.get("pub"):
+            return data
+    except Exception:
+        pass
+    seed = os.urandom(32)
+    pub = fedcrypto.publickey(seed)
+    key_id = hashlib.sha256(pub).hexdigest()[:16]
+    data = {"seed": base64.b64encode(seed).decode(),
+            "pub": base64.b64encode(pub).decode(),
+            "key_id": key_id,
+            "created": time.time()}
+    tmp = FED_KEY_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, FED_KEY_FILE)
+    return data
+
+
+def fed_policy():
+    try:
+        with open(FED_POLICY_FILE, encoding="utf-8") as f:
+            p = json.load(f)
+        if isinstance(p, dict) and p.get("policy") in ("open", "allowlist"):
+            return p["policy"]
+    except Exception:
+        pass
+    return "open"
+
+
+def fed_identity():
+    key = fed_ensure_key()
+    return {
+        "protocol": "onionpost-federation",
+        "version": FED_VERSION,
+        "domain": DOMAIN,
+        "name": NAME or DOMAIN,
+        "onion": onion_host(),
+        "smtp_port": FED_SMTP_PORT,
+        "key_id": key["key_id"],
+        "fed_key": key["pub"],
+        "policy": fed_policy(),
+    }
+
+
+def _norm_ws(v):
+    return " ".join((v or "").split())
+
+
+def _norm_body(body_text):
+    return (body_text or "").replace("\r\n", "\n").replace("\r", "\n").rstrip("\n")
+
+
+def fed_canonical(origin, from_addr, to_addr, subject, date_hdr, msgid, body_text):
+    body_norm = _norm_body(body_text)
+    body_hash = hashlib.sha256(body_norm.encode("utf-8")).hexdigest()
+    lines = [
+        "onionpost-fed-v1",
+        "origin:" + (origin or "").strip().lower(),
+        "from:" + (from_addr or "").strip().lower(),
+        "to:" + (to_addr or "").strip().lower(),
+        "subject:" + _norm_ws(subject),
+        "date:" + _norm_ws(date_hdr),
+        "message-id:" + _norm_ws(msgid),
+        "body-sha256:" + body_hash,
+    ]
+    return "\n".join(lines).encode("utf-8")
+
+
+def fed_sign(origin, from_addr, to_addr, subject, date_hdr, msgid, body_text):
+    key = fed_ensure_key()
+    seed = base64.b64decode(key["seed"])
+    data = fed_canonical(origin, from_addr, to_addr, subject, date_hdr, msgid, body_text)
+    sig = fedcrypto.sign(seed, data)
+    body_norm = _norm_body(body_text)
+    body_hash = hashlib.sha256(body_norm.encode("utf-8")).hexdigest()
+    return ("v1; key=%s; bh=%s; sig=%s"
+            % (key["key_id"], body_hash, base64.b64encode(sig).decode()))
+
+
+def fed_parse_sig(value):
+    parts = [p.strip() for p in (value or "").split(";") if p.strip()]
+    if not parts or parts[0] != "v1":
+        return None
+    out = {"version": "v1"}
+    for part in parts[1:]:
+        k, _, v = part.partition("=")
+        out[k.strip().lower()] = v.strip()
+    if not out.get("key") or not out.get("sig"):
+        return None
+    return out
+
+
+def _fed_http_raw(onion, method, path, body=None, ctype="application/json",
+                  timeout=FED_DISCOVERY_TIMEOUT, max_bytes=500000):
+    host, port = onion, 80
+    override = None
+    try:
+        m = json.loads(os.environ.get("FED_DISCOVERY_MAP", "{}") or "{}")
+        if onion in m:
+            override = m[onion]
+    except Exception:
+        override = None
+    if override:
+        h, _, p = str(override).partition(":")
+        host, port = h, int(p or 80)
+        s = socket.create_connection((host, port), timeout=timeout)
+    else:
+        s = socks5_connect(onion, 80, timeout=timeout)
+    try:
+        s.settimeout(timeout)
+        payload = body or b""
+        head = (f"{method} {path} HTTP/1.0\r\nHost: {onion}\r\nConnection: close\r\n")
+        if payload:
+            head += f"Content-Type: {ctype}\r\nContent-Length: {len(payload)}\r\n"
+        head += "\r\n"
+        s.sendall(head.encode() + payload)
+        chunks = []
+        total = 0
+        while True:
+            b = s.recv(8192)
+            if not b:
+                break
+            chunks.append(b)
+            total += len(b)
+            if total > max_bytes:
+                break
+        raw = b"".join(chunks)
+    finally:
+        try:
+            s.close()
+        except OSError:
+            pass
+    hd, _, resp = raw.partition(b"\r\n\r\n")
+    if not hd:
+        hd, _, resp = raw.partition(b"\n\n")
+    status = hd.split(b"\n", 1)[0].strip() if hd else b""
+    try:
+        code = int(status.split()[1])
+    except Exception:
+        code = 0
+    return code, resp
+
+
+def _fed_http_get(onion, path, timeout=FED_DISCOVERY_TIMEOUT):
+    code, body = _fed_http_raw(onion, "GET", path, timeout=timeout, max_bytes=200000)
+    if code != 200:
+        raise OSError(f"HTTP {code or 'error'}")
+    return body
+
+
+def fed_fetch_discovery(onion):
+    onion = (onion or "").strip().lower()
+    if not _ONION_RE.match(onion):
+        raise ValueError(t("onion 地址必须以 .onion 结尾"))
+    body = _fed_http_get(onion, "/.well-known/onionpost.json")
+    try:
+        doc = json.loads(body.decode("utf-8"))
+    except Exception:
+        raise ValueError(t("对方节点不支持 OnionPost 联邦协议"))
+    if not isinstance(doc, dict) or doc.get("protocol") != "onionpost-federation":
+        raise ValueError(t("对方节点不支持 OnionPost 联邦协议"))
+    return doc
+
+
+def fed_validate_doc(doc, onion, domain=None):
+    if (doc.get("onion") or "").strip().lower() != onion:
+        raise ValueError(t("发现文档中的 onion 地址与填写的不一致"))
+    if domain and (doc.get("domain") or "").strip().lower() != domain:
+        raise ValueError(t("发现文档中的域名与填写的不一致"))
+    try:
+        pub = base64.b64decode(doc.get("fed_key") or "")
+    except Exception:
+        pub = b""
+    if len(pub) != 32:
+        raise ValueError(t("对方节点公钥无效"))
+    key_id = hashlib.sha256(pub).hexdigest()[:16]
+    if doc.get("key_id") and doc.get("key_id") != key_id:
+        raise ValueError(t("对方节点公钥无效"))
+    try:
+        smtp_port = int(doc.get("smtp_port") or FED_SMTP_PORT)
+    except Exception:
+        smtp_port = FED_SMTP_PORT
+    return {"fed_key": base64.b64encode(pub).decode(), "key_id": key_id,
+            "domain": (doc.get("domain") or "").strip().lower(),
+            "smtp_port": smtp_port,
+            "policy": doc.get("policy") if doc.get("policy") in ("open", "allowlist") else "open"}
+
+
+def fed_peer_by_onion(onion):
+    onion = (onion or "").strip().lower()
+    for p in load_peers():
+        if (p.get("onion") or "").strip().lower() == onion:
+            return p
+    return None
+
+
+def fed_peer_by_domain(domain):
+    domain = (domain or "").strip().lower()
+    for p in load_peers():
+        dom = (p.get("domain") or "").strip().lower()
+        onion = (p.get("onion") or "").strip().lower()
+        if dom and domain in (dom, dom + ".onion"):
+            return p
+        if onion and domain == onion:
+            return p
+    return None
+
+
+def fed_get_peer_key(onion, refresh=False):
+    onion = (onion or "").strip().lower()
+    if not refresh:
+        p = fed_peer_by_onion(onion)
+        if p and p.get("fed_key") and p.get("key_id"):
+            return p
+    doc = fed_fetch_discovery(onion)
+    info = fed_validate_doc(doc, onion)
+    return {"domain": info["domain"], "onion": onion, "fed_key": info["fed_key"],
+            "key_id": info["key_id"]}
+
+
+_PGP_CACHE = {}
+_PGP_CACHE_TTL = 600
+
+
+def fed_pgp_fetch(onion, user):
+    """从联邦节点获取用户 OpenPGP 公钥；对方明确无公钥时返回空字符串。"""
+    try:
+        body = _fed_http_get(onion, "/fed/pgp-key/" + urllib.parse.quote(user, safe=""))
+    except OSError as e:
+        if re.search(r"\b404\b", str(e)):
+            return ""
+        raise
+    try:
+        doc = json.loads(body.decode("utf-8"))
+    except Exception:
+        raise OSError("invalid pgp key response")
+    pub = doc.get("pubkey") if isinstance(doc, dict) else None
+    if not isinstance(pub, str) or "BEGIN PGP PUBLIC KEY BLOCK" not in pub:
+        raise OSError("invalid pgp key response")
+    return pub
+
+
+def fed_verify(origin, from_addr, to_addr, subject, date_hdr, msgid, body_text, sig_value):
+    onion = (origin or "").strip().lower()
+    if not _ONION_RE.match(onion):
+        return False, "bad origin"
+    parsed = fed_parse_sig(sig_value)
+    if not parsed:
+        return False, "bad signature header"
+    try:
+        peer = fed_get_peer_key(onion)
+    except Exception as e:
+        return False, "origin key unavailable: " + str(e)[:100]
+    from_dom = (from_addr or "").rpartition("@")[2].strip().lower()
+    peer_dom = (peer.get("domain") or "").strip().lower()
+    allowed_doms = {d for d in (peer_dom, peer_dom + ".onion", onion) if d}
+    if not from_dom or from_dom not in allowed_doms:
+        return False, "from domain mismatch"
+    if parsed.get("key") != peer.get("key_id"):
+        return False, "key id mismatch"
+    try:
+        pub = base64.b64decode(peer["fed_key"])
+        sig = base64.b64decode(parsed.get("sig") or "")
+    except Exception:
+        return False, "bad encoding"
+    body_norm = _norm_body(body_text)
+    bh = hashlib.sha256(body_norm.encode("utf-8")).hexdigest()
+    if parsed.get("bh") and parsed["bh"] != bh:
+        return False, "body hash mismatch"
+    data = fed_canonical(onion, from_addr, to_addr, subject, date_hdr, msgid, body_text)
+    if not fedcrypto.verify(pub, data, sig):
+        return False, "signature invalid"
+    return True, peer_dom or from_dom
+
+
+def fed_rate_ok(origin):
+    now = time.time()
+    with _FED_RATE_LOCK:
+        lst = [t0 for t0 in _FED_RATE.get(origin, []) if now - t0 < 3600]
+        if len(lst) >= FED_RATE_PER_HOUR:
+            _FED_RATE[origin] = lst
+            return False
+        lst.append(now)
+        _FED_RATE[origin] = lst
+        return True
+
+
+def refresh_peers():
+    peers = load_peers()
+    if not peers:
+        return
+    changed = False
+    for p in peers:
+        onion = (p.get("onion") or "").strip().lower()
+        if not _ONION_RE.match(onion):
+            continue
+        try:
+            doc = fed_fetch_discovery(onion)
+            info = fed_validate_doc(doc, onion, (p.get("domain") or "").strip().lower())
+            if (p.get("fed_key") != info["fed_key"] or p.get("key_id") != info["key_id"]
+                    or p.get("smtp_port") != info["smtp_port"] or p.get("policy") != info["policy"]
+                    or p.get("status") != "ok"):
+                p["fed_key"] = info["fed_key"]
+                p["key_id"] = info["key_id"]
+                p["smtp_port"] = info["smtp_port"]
+                p["policy"] = info["policy"]
+                p["status"] = "ok"
+                changed = True
+            p["verified_at"] = time.time()
+            changed = True
+        except Exception as e:
+            if p.get("status") != "unreachable":
+                p["status"] = "unreachable"
+                changed = True
+            print(f"[fed] refresh peer {onion} failed: {e}", flush=True)
+    if changed:
+        save_peers(peers)
+
+
+def fed_directory_nodes():
+    nodes = []
+    ident = fed_identity()
+    nodes.append({"name": ident.get("name") or DOMAIN, "domain": DOMAIN,
+                  "onion": ident["onion"], "key_id": ident["key_id"],
+                  "fed_key": ident["fed_key"], "smtp_port": ident["smtp_port"],
+                  "policy": ident["policy"], "verified_at": time.time(),
+                  "status": "ok", "seed": True})
+    for r in q("SELECT * FROM fed_registry ORDER BY verified_at DESC"):
+        nodes.append({"name": r["name"] or r["domain"], "domain": r["domain"],
+                      "onion": r["onion"], "key_id": r["key_id"], "fed_key": r["fed_key"],
+                      "smtp_port": r["smtp_port"], "policy": r["policy"],
+                      "verified_at": r["verified_at"], "status": r["status"]})
+    return nodes
+
+
+def fed_announce_once(timeout=None):
+    """向已配置的种子目录节点上报本站节点信息；成功返回 (seed, response_dict)。"""
+    if not FED_SEED_NODES:
+        raise OSError("no seed nodes configured")
+    timeout = timeout or FED_DISCOVERY_TIMEOUT
+    ident = fed_identity()
+    own = (ident.get("onion") or "").lower()
+    payload = json.dumps(ident, ensure_ascii=False).encode("utf-8")
+    last_err = "no seed reachable"
+    for seed in FED_SEED_NODES:
+        if seed == own:
+            continue
+        try:
+            code, body = _fed_http_raw(seed, "POST", "/federation/announce", body=payload,
+                                       timeout=timeout, max_bytes=100000)
+            if code == 200:
+                try:
+                    data = json.loads(body.decode("utf-8"))
+                except Exception:
+                    data = {}
+                return seed, data
+            last_err = f"seed {seed} HTTP {code}"
+        except Exception as e:
+            last_err = f"seed {seed}: {str(e)[:120]}"
+    raise OSError(last_err)
+
+
+def fed_seed_sync_once(timeout=None, limit=50):
+    """从种子目录拉取节点列表并校验后自动加入 peers。返回新增数量。"""
+    if not FED_SEED_NODES:
+        return 0
+    timeout = timeout or FED_DISCOVERY_TIMEOUT
+    own = onion_host().lower()
+    peers = load_peers()
+    known = {(p.get("onion") or "").strip().lower() for p in peers}
+    added = 0
+    for seed in FED_SEED_NODES:
+        if seed == own:
+            continue
+        try:
+            body = _fed_http_get(seed, "/federation/nodes", timeout=timeout)
+            doc = json.loads(body.decode("utf-8"))
+        except Exception as e:
+            print(f"[fed] seed {seed} sync failed: {e}", flush=True)
+            continue
+        nodes = doc.get("nodes") if isinstance(doc, dict) else None
+        if not isinstance(nodes, list):
+            continue
+        for nd in nodes:
+            if added >= limit:
+                break
+            if not isinstance(nd, dict) or nd.get("status") not in (None, "ok"):
+                continue
+            onion = (nd.get("onion") or "").strip().lower()
+            if not _ONION_RE.match(onion) or onion == own or onion in known:
+                continue
+            try:
+                pdoc = fed_fetch_discovery(onion)
+                info = fed_validate_doc(pdoc, onion, (nd.get("domain") or "").strip().lower())
+            except Exception as e:
+                print(f"[fed] seed node {onion} verify failed: {e}", flush=True)
+                continue
+            peers.append({
+                "name": (pdoc.get("name") or nd.get("name") or info["domain"] or onion)[:60],
+                "domain": info["domain"],
+                "onion": onion,
+                "smtp_port": info["smtp_port"],
+                "fed_key": info["fed_key"],
+                "key_id": info["key_id"],
+                "policy": info["policy"],
+                "verified_at": time.time(),
+                "status": "ok",
+                "source": "seed",
+            })
+            known.add(onion)
+            added += 1
+    if added:
+        save_peers(peers)
+        print(f"[fed] auto-added {added} peer(s) from seed directory", flush=True)
+    return added
+
+
+def fed_registry_refresh(limit=10):
+    """种子节点定期复验目录中的节点，更新状态并清理长期失联节点。"""
+    if not FED_DIRECTORY:
+        return
+    cutoff = time.time() - FED_REGISTRY_REFRESH
+    rows = q("SELECT * FROM fed_registry WHERE checked_at < ? ORDER BY checked_at LIMIT ?",
+             (cutoff, limit))
+    for r in rows:
+        onion = (r["onion"] or "").strip().lower()
+        try:
+            doc = fed_fetch_discovery(onion)
+            info = fed_validate_doc(doc, onion, (r["domain"] or "").strip().lower())
+            q("UPDATE fed_registry SET name=?, fed_key=?, key_id=?, smtp_port=?, policy=?, "
+              "verified_at=?, checked_at=?, status='ok' WHERE onion=?",
+              ((doc.get("name") or r["name"] or info["domain"] or onion)[:60], info["fed_key"],
+               info["key_id"], info["smtp_port"], info["policy"], time.time(), time.time(), onion))
+        except Exception as e:
+            q("UPDATE fed_registry SET checked_at=?, status='unreachable' WHERE onion=?",
+              (time.time(), onion))
+            print(f"[fed] registry refresh {onion} failed: {e}", flush=True)
+    q("DELETE FROM fed_registry WHERE status='unreachable' AND verified_at < ?",
+      (time.time() - 30 * 86400,))
+
+
+# ---------- 洋葱互连：SOCKS5 + SMTP ----------
+def socks5_connect(host, port, timeout=40):
+    """通过 Tor SOCKS5 连到 host:port（支持 .onion 域名）。"""
+    s = socket.create_connection(SOCKS, timeout=timeout)
+    s.settimeout(timeout)
+    s.sendall(b"\x05\x01\x00")
+    if s.recv(2) != b"\x05\x00":
+        raise OSError("SOCKS5 握手失败")
+    hb = host.encode()
+    s.sendall(b"\x05\x01\x00\x03" + bytes([len(hb)]) + hb + port.to_bytes(2, "big"))
+    rep = s.recv(10)
+    if len(rep) < 2 or rep[1] != 0:
+        raise OSError(f"SOCKS5 连接失败 (代码 {rep[1] if len(rep) > 1 else '?'})")
+    return s
+
+
+class SocksSMTP(smtplib.SMTP):
+    """smtplib 变体：底层 socket 走 SOCKS5。"""
+
+    def _get_socket(self, host, port, timeout):
+        return socks5_connect(host, port, timeout or 40)
+
+
+def send_external(sender, recipient, subject, body, host, port=25, attachments=None,
+                  msgid="", date_str="", fed_headers=None):
+    msg = EmailMessage()
+    msg["From"] = sender
+    msg["To"] = recipient
+    msg["Subject"] = subject or "(no subject)"
+    if date_str:
+        msg["Date"] = date_str
+    if msgid:
+        msg["Message-ID"] = msgid
+    for hk, hv in (fed_headers or {}).items():
+        msg[hk] = hv
+    msg.set_content(body or "")
+    for fname, mime, payload in (attachments or []):
+        maintype, _, subtype = (mime or "application/octet-stream").partition("/")
+        if not subtype:
+            maintype, subtype = "application", "octet-stream"
+        try:
+            msg.add_attachment(payload, maintype=maintype, subtype=subtype, filename=fname)
+        except Exception:
+            msg.add_attachment(payload, maintype="application", subtype="octet-stream",
+                               filename=fname)
+    smtp_cls = smtplib.SMTP if host in ("127.0.0.1", "localhost") else SocksSMTP
+    with smtp_cls(host, port, timeout=45) as s:
+        s.ehlo_or_helo_if_needed()
+        if s.has_extn("starttls"):
+            s.starttls()
+            s.ehlo()
+        s.send_message(msg, from_addr=sender, to_addrs=[recipient])
+
+
+def extract_mime(msg):
+    """返回 (正文字符串, [(文件名, mime, 内容bytes)])。"""
+    body_text, html_text = "", ""
+    atts = []
+    for part in msg.walk():
+        if part.is_multipart():
+            continue
+        ctype = part.get_content_type()
+        filename = part.get_filename()
+        disp = part.get_content_disposition()
+        payload = part.get_payload(decode=True) or b""
+        if disp == "attachment" or (filename and ctype not in ("text/plain", "text/html")):
+            atts.append((os.path.basename((filename or "attachment.bin").replace("\\", "/"))[-100:] or "attachment.bin",
+                         ctype, payload))
+        elif ctype == "text/plain" and not body_text:
+            body_text = payload.decode(part.get_content_charset() or "utf-8", "replace")
+        elif ctype == "text/html" and not html_text:
+            html_text = payload.decode(part.get_content_charset() or "utf-8", "replace")
+    if not body_text and html_text:
+        body_text = html_text
+    return body_text, atts
+
+
+RETRY_DELAYS = (60, 300, 900, 3600, 14400)
+WORKER_INTERVAL = float(os.environ.get("MAIL_WORKER_INTERVAL", "20"))
+
+
+def _ext_failure(e):
+    """返回 (是否永久失败, 错误描述)。4xx/网络错可重试，5xx 为永久失败。"""
+    if isinstance(e, smtplib.SMTPRecipientsRefused):
+        codes, msgs = [], []
+        for code, resp in e.recipients.values():
+            codes.append(int(code))
+            msgs.append(f"{code} {resp.decode('utf-8', 'replace') if isinstance(resp, bytes) else resp}")
+        permanent = bool(codes) and all(500 <= c < 600 for c in codes)
+        return permanent, "; ".join(msgs)[:200]
+    if isinstance(e, smtplib.SMTPResponseException):
+        c = int(getattr(e, "smtp_code", 0))
+        m = f"{c} {getattr(e, 'smtp_error', '')}"
+        return (500 <= c < 600), m[:200]
+    return False, str(e)[:200]
+
+
+def _dsn_bounce(r, err):
+    """投递永久失败时给本地发件人投一封退信（DSN）。"""
+    sender = r["sender"]
+    if not q("SELECT 1 FROM users WHERE name=?", (sender,), one=True):
+        return
+    orig_subj = r["subject"] or "(no subject)"
+    subj = ("Delivery Status Notification (Failure): " + orig_subj)[:MAX_SUBJ]
+    body = ("Your message could not be delivered.\n"
+            "您的邮件未能投递。\n\n"
+            f"Recipient / 收件人: {r['recipient']}\n"
+            f"Subject / 主题: {orig_subj}\n"
+            f"Error / 错误: {err}\n"
+            f"Attempts / 尝试次数: {int(r['attempts'] or 0) + 1}\n"
+            f"Original Message-ID: {r['msgid'] or '-'}\n")
+    q_ins("INSERT INTO messages(sender, recipient, subject, body, created, delivered, size_bytes, msgid) "
+          "VALUES(?,?,?,?,?,?,?,?)",
+          (f"postmaster@{DOMAIN}", sender, subj, body, time.time(), 1,
+           message_size(subj, body), f"<dsn-{r['id']}-{secrets.token_hex(6)}@{DOMAIN}>"))
+
+
+def deliver_pending():
+    """把待发的站外邮件投递出去：持久队列、可重试、失败状态落库、联邦签名、退信。"""
+    rows = q("SELECT * FROM messages WHERE ext=1 AND delivered=0 AND failed=0 "
+             "AND attempts<? AND next_try_at<=?", (MAX_TRIES, time.time()))
+    for r in rows:
+        dom = (r["recipient"].rpartition("@")[2] or "").lower()
+        rel = relay_for(dom)
+        if not rel:
+            attempts = int(r["attempts"] or 0) + 1
+            err = f"no relay for {dom}"
+            failed = 1 if attempts >= MAX_TRIES else 0
+            delay = RETRY_DELAYS[min(attempts - 1, len(RETRY_DELAYS) - 1)]
+            q("UPDATE messages SET attempts=?, last_err=?, failed=?, next_try_at=? WHERE id=?",
+              (attempts, err, failed, time.time() + delay, r["id"]))
+            if failed:
+                _dsn_bounce(r, err)
+            continue
+        try:
+            msgid = r["msgid"] or ""
+            if not msgid:
+                msgid = f"<{secrets.token_hex(16)}@{onion_host() or DOMAIN}>"
+                q("UPDATE messages SET msgid=? WHERE id=?", (msgid, r["id"]))
+            date_str = email.utils.formatdate(r["created"], localtime=True)
+            origin = onion_host()
+            sender = ext_address(r["sender"])
+            sig_val = fed_sign(origin, sender, r["recipient"], r["subject"],
+                               date_str, msgid, r["body"])
+            fed_headers = {"X-OnionPost-Origin": origin, "X-OnionPost-Sig": sig_val}
+            if r["enc"]:
+                fed_headers["X-OnionPost-Enc"] = "1"
+            atts = []
+            for a in q("SELECT filename, mime, stored_name FROM attachments WHERE message_id=? ORDER BY id",
+                       (r["id"],)):
+                fp = os.path.join(ATTACH_DIR, str(r["id"]), os.path.basename(a["stored_name"]))
+                try:
+                    with open(fp, "rb") as fh:
+                        atts.append((a["filename"], a["mime"], fh.read()))
+                except OSError:
+                    pass
+            host, port = rel["host"], int(rel.get("port", 25))
+            try:
+                m = json.loads(os.environ.get("FED_DISCOVERY_MAP", "{}") or "{}")
+                if host in m:
+                    h, _, _p = str(m[host]).partition(":")
+                    host = h
+            except Exception:
+                pass
+            send_external(sender, r["recipient"], r["subject"], r["body"],
+                          host, port,
+                          attachments=atts, msgid=msgid, date_str=date_str,
+                          fed_headers=fed_headers)
+            q("UPDATE messages SET delivered=1, attempts=attempts+1, last_err='', "
+              "next_try_at=0 WHERE id=?", (r["id"],))
+            print(f"[mail] delivered {r['recipient']}", flush=True)
+        except Exception as e:
+            permanent, err = _ext_failure(e)
+            attempts = int(r["attempts"] or 0) + 1
+            if permanent or attempts >= MAX_TRIES:
+                q("UPDATE messages SET attempts=?, last_err=?, failed=1, next_try_at=0 WHERE id=?",
+                  (attempts, err, r["id"]))
+                print(f"[mail] delivery failed permanently {r['recipient']}: {err}", flush=True)
+                _dsn_bounce(r, err)
+            else:
+                delay = RETRY_DELAYS[min(attempts - 1, len(RETRY_DELAYS) - 1)]
+                q("UPDATE messages SET attempts=?, last_err=?, next_try_at=? WHERE id=?",
+                  (attempts, err, time.time() + delay, r["id"]))
+                print(f"[mail] delivery failed (retry {attempts}/{MAX_TRIES}) {r['recipient']}: {err}", flush=True)
+
+
+def worker():
+    last_refresh = 0.0
+    last_announce = 0.0
+    last_sync = 0.0
+    last_registry = 0.0
+    announced_ok = False
+    while True:
+        try:
+            deliver_pending()
+            now = time.time()
+            if now - last_refresh > FED_REFRESH_INTERVAL:
+                last_refresh = now
+                try:
+                    refresh_peers()
+                except Exception as e:
+                    print(f"[mail] refresh_peers: {e}", flush=True)
+            if FED_ANNOUNCE and FED_SEED_NODES and now - last_announce >= (
+                    FED_ANNOUNCE_INTERVAL if announced_ok else min(600, FED_ANNOUNCE_INTERVAL)):
+                last_announce = now
+                try:
+                    seed, _res = fed_announce_once()
+                    announced_ok = True
+                    print(f"[fed] announced to seed {seed}", flush=True)
+                except Exception as e:
+                    announced_ok = False
+                    print(f"[fed] announce failed: {e}", flush=True)
+            if FED_AUTO_PEERS and FED_SEED_NODES and now - last_sync >= FED_SEED_SYNC_INTERVAL:
+                last_sync = now
+                try:
+                    fed_seed_sync_once()
+                except Exception as e:
+                    print(f"[fed] seed sync: {e}", flush=True)
+            if FED_DIRECTORY and now - last_registry >= 60:
+                last_registry = now
+                try:
+                    fed_registry_refresh()
+                except Exception as e:
+                    print(f"[fed] registry refresh: {e}", flush=True)
+            for one in q("SELECT * FROM oneshots WHERE expires<?", (time.time(),)):
+                if one["kind"] == "file" and one["stored_name"]:
+                    try:
+                        os.remove(os.path.join(ONESHOT_DIR, os.path.basename(one["stored_name"])))
+                    except OSError:
+                        pass
+                q("DELETE FROM oneshots WHERE id=?", (one["id"],))
+        except Exception as e:
+            print(f"[mail] worker: {e}", flush=True)
+        time.sleep(WORKER_INTERVAL)
+
+
+def _addr_in_angles(s):
+    """<a@b> size=123  ->  a@b"""
+    s = (s or "").strip()
+    if "<" in s and ">" in s:
+        return s[s.index("<") + 1:s.index(">")].strip()
+    return s.split()[0].strip("<>") if s else ""
+
+
+class SMTPHandler(socketserver.StreamRequestHandler):
+    """SMTP 入站：给本站用户投信；AUTH 之后站内用户也可经此向外投递（Thunderbird 等客户端）。"""
+
+    def w(self, line):
+        self.wfile.write((line + "\r\n").encode())
+
+    def handle(self):
+        self.w("220 onionpost ESMTP")
+        mail_from, targets, muser = "", [], None
+        while True:
+            raw = self.rfile.readline(4000)
+            if not raw:
+                return
+            line = raw.decode("utf-8", "replace").strip()
+            up = line.upper()
+            if up.startswith("EHLO"):
+                self.w("250-onionpost")
+                self.w("250-SIZE 200000")
+                self.w("250 AUTH PLAIN LOGIN")
+            elif up.startswith("HELO"):
+                self.w("250 onionpost")
+            elif up.startswith("AUTH PLAIN"):
+                token = line[10:].strip()
+                try:
+                    bits = base64.b64decode(token).split(b"\0")
+                    u, p = bits[1].decode("utf-8"), bits[2].decode("utf-8")
+                except Exception:
+                    self.w("535 5.7.8 bad token")
+                    continue
+                if check_pw(u.lower(), p):
+                    muser = u.lower()
+                    self.w("235 2.7.0 Authentication successful")
+                else:
+                    time.sleep(0.4)
+                    self.w("535 5.7.8 Authentication failed")
+            elif up.startswith("AUTH LOGIN"):
+                self.w("334 VXNlcm5hbWU6")
+                try:
+                    u = base64.b64decode(self.rfile.readline(300).strip()).decode()
+                    self.w("334 UGFzc3dvcmQ6")
+                    p = base64.b64decode(self.rfile.readline(300).strip()).decode()
+                except Exception as e:
+                    print("[dbg] AUTH exc:", repr(e), flush=True)
+                    self.w("535 5.7.8 bad token")
+                    continue
+                if check_pw(u.lower(), p):
+                    muser = u.lower()
+                    self.w("235 2.7.0 Authentication successful")
+                else:
+                    time.sleep(0.4)
+                    self.w("535 5.7.8 Authentication failed")
+            elif up.startswith("MAIL FROM:"):
+                mail_from = _addr_in_angles(line[10:])[:80]
+                targets = []
+                self.w("250 OK")
+            elif up.startswith("RCPT TO:"):
+                addr = _addr_in_angles(line[8:]).lower()
+                local = strip_domain(addr)
+                if local is None:
+                    lp, _, dp = addr.rpartition("@")
+                    if relay_for(dp):
+                        local = lp.strip()
+                print(f"[smtp] RCPT addr={addr!r} local={local!r} "
+                      f"authenticated={bool(muser)} domains={sorted(domains())}", flush=True)
+                if local and q("SELECT 1 FROM users WHERE name=?", (local,), one=True):
+                    if user_usage(local) >= user_quota(local):
+                        self.w("552 5.2.2 Mailbox full")
+                    else:
+                        targets.append(("local", local))
+                        self.w("250 OK")
+                elif muser and "@" in addr and relay_for(addr.rpartition("@")[2]):
+                    targets.append(("ext", addr))
+                    self.w("250 OK")
+                elif muser:
+                    self.w("550 收件人不在 relays.json 里，无法投递")
+                else:
+                    self.w("550 本站无此用户")
+            elif up == "DATA":
+                if not mail_from or not targets:
+                    self.w("503 先 MAIL FROM / RCPT TO")
+                    continue
+                self.w("354 结束用 <CRLF>.<CRLF>")
+                buf = []
+                total = 0
+                too_big = False
+                while True:
+                    chunk = self.rfile.readline(MAX_BODY * 2)
+                    if not chunk or chunk in (b".\r\n", b".\n"):
+                        break
+                    total += len(chunk)
+                    if total > MAX_MSG_BYTES:
+                        too_big = True
+                        continue
+                    buf.append(chunk[1:] if chunk.startswith(b"..") else chunk)
+                if too_big:
+                    self.w("552 5.3.4 Message size exceeds fixed maximum message size")
+                    mail_from, targets = "", []
+                    continue
+                rawmsg = b"".join(buf)
+                msg = BytesParser(policy=email_policy).parsebytes(rawmsg)
+                subj = str(msg.get("Subject", "") or "")[:MAX_SUBJ]
+                try:
+                    body, att_parts = extract_mime(msg)
+                except Exception:
+                    body, att_parts = rawmsg.decode("utf-8", "replace"), []
+                body = (body or "").replace("\r\n", "\n").replace("\r", "\n")[:MAX_BODY]
+                msgid = str(msg.get("Message-ID", "") or "").strip()[:200]
+                origin = str(msg.get("X-OnionPost-Origin", "") or "").strip().lower()
+                sig_val = str(msg.get("X-OnionPost-Sig", "") or "").strip()
+                enc_in = 1 if str(msg.get("X-OnionPost-Enc", "") or "").strip() == "1" else 0
+                date_hdr = str(msg.get("Date", "") or "").strip()
+                sender = muser or mail_from or "unknown"
+                fed_origin, fed_verified = "", 0
+                if origin and not muser:
+                    from_addr = _addr_in_angles(str(msg.get("From", "") or "")) or mail_from
+                    to_hdr = str(msg.get("To", "") or "")
+                    ok, info = fed_verify(origin, from_addr, to_hdr, subj, date_hdr,
+                                          msgid, body, sig_val)
+                    if not ok:
+                        print(f"[smtp] federation rejected origin={origin} reason={info}", flush=True)
+                        self.w("550 5.7.1 OnionPost federation signature invalid")
+                        mail_from, targets = "", []
+                        continue
+                    if fed_policy() == "allowlist" and not fed_peer_by_onion(origin):
+                        self.w("550 5.7.1 sender node not in allowlist")
+                        mail_from, targets = "", []
+                        continue
+                    if not fed_rate_ok(origin):
+                        self.w("451 4.7.1 too many messages from this node")
+                        mail_from, targets = "", []
+                        continue
+                    fed_origin, fed_verified = origin, 1
+                elif not muser:
+                    from_dom = (mail_from.rpartition("@")[2] or "").strip().lower()
+                    if "@" not in (mail_from or "") or not from_dom:
+                        self.w("550 5.7.1 invalid sender address")
+                        mail_from, targets = "", []
+                        continue
+                    if fed_peer_by_domain(from_dom):
+                        print(f"[smtp] federation peer {from_dom} sent unsigned mail; rejected", flush=True)
+                        self.w("550 5.7.1 signature required for federation mail")
+                        mail_from, targets = "", []
+                        continue
+                    if from_dom in domains():
+                        print(f"[smtp] unauthenticated mail claiming local domain {from_dom}; rejected", flush=True)
+                        self.w("550 5.7.1 sender address not authenticated")
+                        mail_from, targets = "", []
+                        continue
+                if len(att_parts) > MAX_ATTACH_COUNT:
+                    self.w("552 5.3.4 too many attachments")
+                    mail_from, targets = "", []
+                    continue
+                bad_att = None
+                for fname, mime, payload in att_parts:
+                    ext_ok = fname.rsplit(".", 1)[-1].lower() if "." in fname else ""
+                    if ext_ok not in ALLOWED_EXT:
+                        bad_att = f"attachment type not allowed: {fname}"
+                        break
+                    if len(payload) > MAX_ATTACH_BYTES:
+                        bad_att = f"attachment too large: {fname}"
+                        break
+                if bad_att:
+                    print(f"[smtp] rejected: {bad_att}", flush=True)
+                    self.w("550 5.7.1 attachment rejected")
+                    mail_from, targets = "", []
+                    continue
+                att_total = sum(len(p) for _, _, p in att_parts)
+                size = message_size(subj, body) + att_total
+                full = [val for kind, val in targets
+                        if kind == "local" and user_usage(val) + size > user_quota(val)]
+                if full:
+                    self.w("552 5.2.2 Mailbox full")
+                    mail_from, targets = "", []
+                    continue
+                if msgid:
+                    dup = any(
+                        kind == "local" and q("SELECT 1 FROM messages WHERE recipient=? AND msgid=?",
+                                              (val, msgid), one=True)
+                        for kind, val in targets)
+                    if dup:
+                        print(f"[smtp] duplicate Message-ID {msgid}; ignored", flush=True)
+                        self.w("250 OK duplicate ignored")
+                        mail_from, targets = "", []
+                        continue
+                for kind, val in targets:
+                    now = time.time()
+                    if kind == "local":
+                        newid = q_ins(
+                            "INSERT INTO messages(sender, recipient, subject, body, created, "
+                            "size_bytes, msgid, fed_origin, fed_verified, enc) "
+                            "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                            (sender, val, subj, body, now, size, msgid, fed_origin, fed_verified, enc_in))
+                        if att_parts:
+                            try:
+                                msgdir = os.path.join(ATTACH_DIR, str(newid))
+                                os.makedirs(msgdir, exist_ok=True)
+                                for fname, mime, payload in att_parts:
+                                    stored = secrets.token_hex(16) + ".bin"
+                                    with open(os.path.join(msgdir, stored), "wb") as fh:
+                                        fh.write(payload)
+                                    q("INSERT INTO attachments(message_id, filename, stored_name, mime, "
+                                      "size_bytes, sha256, created) VALUES(?,?,?,?,?,?,?)",
+                                      (newid, fname, stored, mime, len(payload),
+                                       hashlib.sha256(payload).hexdigest(), time.time()))
+                            except Exception as e:
+                                print(f"[mail] inbound attachment save failed: {e}", flush=True)
+                    else:
+                        q_ins("INSERT INTO messages(sender, recipient, subject, body, created, "
+                              "ext, size_bytes, msgid) VALUES(?,?,?,?,?,1,?,?)",
+                              (sender, val, subj, body, now, size, msgid))
+                names = ",".join(v for _, v in targets)
+                print(f"[mail] received SMTP mail to {names} from {sender} fed={fed_verified}", flush=True)
+                self.w("250 OK")
+            elif up == "NOOP":
+                self.w("250 OK")
+            elif up == "QUIT":
+                self.w("221 bye")
+                return
+            elif up == "RSET":
+                mail_from, targets = "", []
+                self.w("250 OK")
+            else:
+                self.w("502 不支持")
+
+
+class SMTPReuse(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+def start_smtp():
+    srv = SMTPReuse(("127.0.0.1", SMTP_PORT), SMTPHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    print(f"[mail] SMTP 入站监听 127.0.0.1:{SMTP_PORT}", flush=True)
+    return srv
+
+
+# ---------- 数据库 ----------
+def conn():
+    c = sqlite3.connect(DB, timeout=10)
+    c.row_factory = sqlite3.Row
+    return c
+
+
+def q(sql, args=(), one=False):
+    c = conn()
+    try:
+        cur = c.execute(sql, args)
+        rows = cur.fetchall()
+        c.commit()
+        if one:
+            return rows[0] if rows else None
+        return rows
+    finally:
+        c.close()
+
+
+def c_columns():
+    return q("PRAGMA table_info(messages)")
+
+
+def init_db():
+    q("""CREATE TABLE IF NOT EXISTS users(
+        id INTEGER PRIMARY KEY, name TEXT UNIQUE COLLATE NOCASE,
+        salt TEXT NOT NULL, hash TEXT NOT NULL, created REAL NOT NULL,
+        quota_bytes INTEGER NOT NULL DEFAULT 209715200,
+        sess_ver INTEGER NOT NULL DEFAULT 0,
+        display_name TEXT NOT NULL DEFAULT '',
+        status INTEGER NOT NULL DEFAULT 1,
+        recovery_codes TEXT NOT NULL DEFAULT '[]')""")
+    q("""CREATE TABLE IF NOT EXISTS messages(
+        id INTEGER PRIMARY KEY, sender TEXT NOT NULL, recipient TEXT NOT NULL,
+        subject TEXT NOT NULL, body TEXT NOT NULL, created REAL NOT NULL,
+        read INTEGER NOT NULL DEFAULT 0,
+        del_s INTEGER NOT NULL DEFAULT 0, del_r INTEGER NOT NULL DEFAULT 0,
+        ext INTEGER NOT NULL DEFAULT 0, delivered INTEGER NOT NULL DEFAULT 0,
+        attempts INTEGER NOT NULL DEFAULT 0, last_err TEXT NOT NULL DEFAULT '',
+        size_bytes INTEGER NOT NULL DEFAULT 0,
+        failed INTEGER NOT NULL DEFAULT 0,
+        next_try_at REAL NOT NULL DEFAULT 0,
+        star_r INTEGER NOT NULL DEFAULT 0, star_s INTEGER NOT NULL DEFAULT 0,
+        arch_r INTEGER NOT NULL DEFAULT 0, arch_s INTEGER NOT NULL DEFAULT 0,
+        purge_r INTEGER NOT NULL DEFAULT 0, purge_s INTEGER NOT NULL DEFAULT 0,
+        enc INTEGER NOT NULL DEFAULT 0)""")
+    uhave = {r[1] for r in q("PRAGMA table_info(users)")}
+    for col, ddl in (("quota_bytes", "INTEGER NOT NULL DEFAULT 209715200"),
+                     ("sess_ver", "INTEGER NOT NULL DEFAULT 0"),
+                     ("display_name", "TEXT NOT NULL DEFAULT ''"),
+                     ("status", "INTEGER NOT NULL DEFAULT 1"),
+                     ("recovery_codes", "TEXT NOT NULL DEFAULT '[]'")):
+        if col not in uhave:
+            q(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
+    have = {r[1] for r in c_columns()}
+    for col, ddl in (("ext", "INTEGER NOT NULL DEFAULT 0"),
+                     ("delivered", "INTEGER NOT NULL DEFAULT 0"),
+                     ("attempts", "INTEGER NOT NULL DEFAULT 0"),
+                     ("last_err", "TEXT NOT NULL DEFAULT ''"),
+                     ("size_bytes", "INTEGER NOT NULL DEFAULT 0"),
+                     ("failed", "INTEGER NOT NULL DEFAULT 0"),
+                     ("next_try_at", "REAL NOT NULL DEFAULT 0"),
+                     ("star_r", "INTEGER NOT NULL DEFAULT 0"),
+                     ("star_s", "INTEGER NOT NULL DEFAULT 0"),
+                     ("arch_r", "INTEGER NOT NULL DEFAULT 0"),
+                     ("arch_s", "INTEGER NOT NULL DEFAULT 0"),
+                     ("purge_r", "INTEGER NOT NULL DEFAULT 0"),
+                     ("purge_s", "INTEGER NOT NULL DEFAULT 0"),
+                     ("enc", "INTEGER NOT NULL DEFAULT 0"),
+                     ("msgid", "TEXT NOT NULL DEFAULT ''"),
+                     ("fed_origin", "TEXT NOT NULL DEFAULT ''"),
+                     ("fed_verified", "INTEGER NOT NULL DEFAULT 0")):
+        if col not in have:
+            q(f"ALTER TABLE messages ADD COLUMN {col} {ddl}")
+    q("UPDATE messages SET size_bytes=512+length(CAST(subject AS BLOB))+"
+      "length(CAST(body AS BLOB)) WHERE size_bytes=0")
+    q("UPDATE messages SET failed=1 WHERE ext=1 AND delivered=0 AND attempts>=?", (MAX_TRIES,))
+    q("CREATE INDEX IF NOT EXISTS idx_rcpt ON messages(recipient, del_r, created)")
+    q("CREATE UNIQUE INDEX IF NOT EXISTS idx_msg_msgid ON messages(recipient, msgid) "
+      "WHERE msgid != ''")
+    q("CREATE INDEX IF NOT EXISTS idx_queue ON messages(ext, delivered, failed, next_try_at)")
+    q("""CREATE TABLE IF NOT EXISTS attachments(
+        id INTEGER PRIMARY KEY, message_id INTEGER NOT NULL,
+        filename TEXT NOT NULL, stored_name TEXT NOT NULL,
+        mime TEXT NOT NULL, size_bytes INTEGER NOT NULL,
+        sha256 TEXT NOT NULL, created REAL NOT NULL)""")
+    q("CREATE INDEX IF NOT EXISTS idx_att_msg ON attachments(message_id)")
+    q("""CREATE TABLE IF NOT EXISTS drafts(
+        id INTEGER PRIMARY KEY, owner TEXT NOT NULL,
+        recipient TEXT NOT NULL DEFAULT '', subject TEXT NOT NULL DEFAULT '',
+        body TEXT NOT NULL DEFAULT '', created REAL NOT NULL, updated REAL NOT NULL)""")
+    q("""CREATE TABLE IF NOT EXISTS oneshots(
+        id INTEGER PRIMARY KEY, token TEXT UNIQUE NOT NULL, owner TEXT NOT NULL,
+        kind TEXT NOT NULL DEFAULT 'note', filename TEXT NOT NULL DEFAULT '',
+        mime TEXT NOT NULL DEFAULT 'text/plain', content BLOB,
+        stored_name TEXT NOT NULL DEFAULT '',
+        expires REAL NOT NULL, viewed INTEGER NOT NULL DEFAULT 0,
+        created REAL NOT NULL)""")
+    ohave = {r[1] for r in q("PRAGMA table_info(oneshots)")}
+    if "stored_name" not in ohave:
+        q("ALTER TABLE oneshots ADD COLUMN stored_name TEXT NOT NULL DEFAULT ''")
+    q("CREATE INDEX IF NOT EXISTS idx_oneshot_token ON oneshots(token)")
+    os.makedirs(ONESHOT_DIR, exist_ok=True)
+    q("""CREATE TABLE IF NOT EXISTS pgp_keys(
+        user TEXT PRIMARY KEY, pubkey TEXT NOT NULL, updated REAL NOT NULL)""")
+    q("""CREATE TABLE IF NOT EXISTS fed_registry(
+        onion TEXT PRIMARY KEY, domain TEXT NOT NULL, name TEXT NOT NULL DEFAULT '',
+        fed_key TEXT NOT NULL, key_id TEXT NOT NULL, smtp_port INTEGER NOT NULL DEFAULT 25,
+        policy TEXT NOT NULL DEFAULT 'open', first_seen REAL NOT NULL,
+        verified_at REAL NOT NULL, checked_at REAL NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'ok')""")
+    os.makedirs(ATTACH_DIR, exist_ok=True)
+    os.makedirs(STATIC_DIR, exist_ok=True)
+
+
+# ---------- 密码 / 会话 ----------
+def skey():
+    try:
+        with open(KEY_FILE, "rb") as f:
+            k = f.read().strip()
+        if len(k) >= 32:
+            return k
+    except FileNotFoundError:
+        pass
+    k = secrets.token_hex(32).encode()
+    tmp = KEY_FILE + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(k)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, KEY_FILE)
+    return k
+
+
+def hash_pw(pw, salt=None):
+    salt = salt or secrets.token_hex(16)
+    d = hashlib.pbkdf2_hmac("sha256", pw.encode(), bytes.fromhex(salt), ITER).hex()
+    return salt, d
+
+
+def check_pw(name, pw):
+    row = q("SELECT salt, hash FROM users WHERE name=?", (name,), one=True)
+    if not row:
+        return False
+    _, d = hash_pw(pw, row["salt"])
+    return hmac.compare_digest(d, row["hash"])
+
+
+def csrf_for(name):
+    return hmac.new(skey(), f"csrf:{name}".encode(), hashlib.sha256).hexdigest()[:40]
+
+
+def message_size(subject, body):
+    return 512 + len((subject or "").encode("utf-8")) + len((body or "").encode("utf-8"))
+
+
+def user_quota(name):
+    row = q("SELECT quota_bytes FROM users WHERE name=?", (name,), one=True)
+    return int(row["quota_bytes"]) if row else QUOTA_DEFAULT
+
+
+def user_usage(name):
+    row = q("SELECT COALESCE(SUM(size_bytes),0) AS s FROM messages "
+            "WHERE (recipient=? AND purge_r=0) OR (sender=? AND purge_s=0)",
+            (name, name), one=True)
+    return int(row["s"]) if row else 0
+
+
+ADMIN_FILE = os.path.join(BASE, "admin.txt")
+
+
+def admins():
+    """管理员名单：admin.txt 一行一个用户名（# 开头为注释）。"""
+    try:
+        with open(ADMIN_FILE, encoding="utf-8") as f:
+            return {ln.strip().lower() for ln in f
+                    if ln.strip() and not ln.lstrip().startswith("#")}
+    except OSError:
+        return set()
+
+
+def parse_size(txt):
+    """把 '200MB' / '1.5GB' / '1024' 解析成字节数，失败返回 0。"""
+    t = (txt or "").strip().upper().replace(" ", "")
+    mult = 1
+    for suf, m in (("KB", 1024), ("MB", 1024 ** 2), ("GB", 1024 ** 3),
+                   ("B", 1)):
+        if t.endswith(suf):
+            mult = m
+            t = t[:-len(suf)]
+            break
+    try:
+        return max(0, int(float(t) * mult))
+    except ValueError:
+        return 0
+
+
+def human_bytes(n):
+    n = float(n or 0)
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return f"{n:.0f}{unit}" if unit == "B" else f"{n:.1f}{unit}"
+        n /= 1024
+
+
+def gen_recovery_codes(n=8):
+    codes = []
+    for _ in range(n):
+        raw = secrets.token_hex(4).upper()
+        codes.append(raw[:4] + "-" + raw[4:])
+    return codes
+
+
+def _hash_recovery(code):
+    return hashlib.sha256(("onionpost-recovery:" + code.strip().replace("-", "").upper()).encode()).hexdigest()
+
+
+def save_recovery_codes(name, codes):
+    hashes = [_hash_recovery(c) for c in codes]
+    q("UPDATE users SET recovery_codes=? WHERE name=?", (json.dumps(hashes), name))
+
+
+def check_recovery_code(name, code):
+    row = q("SELECT recovery_codes FROM users WHERE name=?", (name,), one=True)
+    if not row:
+        return False
+    try:
+        hashes = json.loads(row["recovery_codes"] or "[]")
+    except Exception:
+        hashes = []
+    h = _hash_recovery(code or "")
+    if h in hashes:
+        hashes.remove(h)
+        q("UPDATE users SET recovery_codes=? WHERE name=?", (json.dumps(hashes), name))
+        return True
+    return False
+
+
+def load_peers():
+    try:
+        with open(PEERS_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def save_peers(peers):
+    tmp = PEERS_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(peers, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, PEERS_FILE)
+    try:
+        os.chmod(PEERS_FILE, 0o600)
+    except OSError:
+        pass
+
+
+def register_peer(name, domain, onion):
+    peers = load_peers()
+    onion = (onion or "").strip().lower().rstrip(".")
+    domain = (domain or "").strip().lower()
+    name = (name or "").strip()[:60]
+    if not _ONION_RE.match(onion):
+        raise ValueError(t("onion 地址必须以 .onion 结尾"))
+    if not domain or "@" in domain or " " in domain:
+        raise ValueError(t("域名无效"))
+    for p in peers:
+        if p.get("domain") == domain or p.get("onion") == onion:
+            raise ValueError(t("该节点已登记"))
+    try:
+        doc = fed_fetch_discovery(onion)
+    except ValueError:
+        raise
+    except Exception as e:
+        raise ValueError(t("无法获取对方节点的发现文档：{err}").format(err=str(e)[:120]))
+    info = fed_validate_doc(doc, onion, domain)
+    peers.append({
+        "name": name or info["domain"] or domain,
+        "domain": domain,
+        "onion": onion,
+        "smtp_port": info["smtp_port"],
+        "fed_key": info["fed_key"],
+        "key_id": info["key_id"],
+        "policy": info["policy"],
+        "verified_at": time.time(),
+        "status": "ok",
+    })
+    save_peers(peers)
+
+
+def q_ins(sql, args=()):
+    c = conn()
+    try:
+        cur = c.execute(sql, args)
+        c.commit()
+        return cur.lastrowid
+    finally:
+        c.close()
+
+
+def remove_attachments(mid):
+    rows = q("SELECT stored_name FROM attachments WHERE message_id=?", (mid,))
+    for r in rows:
+        try:
+            os.remove(os.path.join(ATTACH_DIR, str(mid), os.path.basename(r["stored_name"])))
+        except OSError:
+            pass
+    q("DELETE FROM attachments WHERE message_id=?", (mid,))
+    try:
+        os.rmdir(os.path.join(ATTACH_DIR, str(mid)))
+    except OSError:
+        pass
+
+
+def make_session(name, ttl=TTL):
+    row = q("SELECT sess_ver FROM users WHERE name=?", (name,), one=True)
+    ver = int(row["sess_ver"]) if row else 0
+    exp = str(int(time.time()) + ttl)
+    payload = f"{name}|{ver}|{exp}"
+    sig = hmac.new(skey(), payload.encode(), hashlib.sha256).hexdigest()
+    return f"{payload}|{sig}"
+
+
+def read_session(val):
+    try:
+        name, ver, exp, sig = val.rsplit("|", 3)
+        ver, exp = int(ver), int(exp)
+    except Exception:
+        return None
+    want = hmac.new(skey(), f"{name}|{ver}|{exp}".encode(), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(sig, want) or exp < time.time():
+        return None
+    row = q("SELECT sess_ver FROM users WHERE name=?", (name,), one=True)
+    if not row or int(row["sess_ver"]) != ver:
+        return None
+    return name
+
+
+def chal():
+    """简单算术挑战，防批量注册。"""
+    a, b = secrets.randbelow(8) + 2, secrets.randbelow(8) + 2
+    k = hmac.new(skey(), str(a + b).encode(), hashlib.sha256).hexdigest()
+    return f"{a} + {b} = ?", k
+
+
+def chal_ok(given, key):
+    given = (given or "").strip()
+    return bool(given) and hmac.compare_digest(
+        hmac.new(skey(), given.encode(), hashlib.sha256).hexdigest(), key or "")
+
+
+# ---- 8x8 像素图标（纯内联 SVG，不产生任何外部请求）----
+PIXEL = {
+    "menu":    ["........", ".######.", "........", ".######.",
+                "........", ".######.", "........", "........"],
+    "search":  [".####...", "#....#..", "#....#..", "#....#..",
+                ".####...", "...##...", "....##..", ".....##."],
+    "close":   ["#......#", ".#....#.", "..#..#..", "...##...",
+                "...##...", "..#..#..", ".#....#.", "#......#"],
+    "inbox":   ["........", ".######.", ".#....#.", ".#.##.#.",
+                ".#....#.", ".######.", "........", "........"],
+    "sent":    ["........", "...#....", "...##...", "...###..",
+                "...####.", "...###..", "...##...", "...#...."],
+    "drafts":  ["......##", ".....###", "....###.", "...###..",
+                "..###...", ".###....", ".##.....", "#......."],
+    "more":    ["........", "........", "........", ".#..#..#",
+                ".#..#..#", "........", "........", "........"],
+    "compose": ["......##", ".....###", "....###.", "...###..",
+                "..###...", ".###....", ".##.....", "#......."],
+    "star":    ["...##...", "...##...", "########", ".######.",
+                "..####..", "..####..", ".##..##.", "........"],
+    "star_e":  ["...##...", "...##...", "##....##", ".##..##.",
+                "..#..#..", "..#..#..", ".##..##.", "........"],
+    "onion":   ["...##...", "..####..", ".######.", ".######.",
+                "#.####.#", "#.####.#", ".######.", "...##..."],
+}
+
+
+def px(name, cls="pxi"):
+    """把 8x8 点阵压成一条 path，比一堆 <rect> 省一半以上字节。"""
+    rows = PIXEL.get(name)
+    if not rows:
+        return ""
+    d = []
+    for y, row in enumerate(rows):
+        x = 0
+        while x < 8:
+            if row[x] == "#":
+                x2 = x
+                while x2 < 8 and row[x2] == "#":
+                    x2 += 1
+                d.append(f"M{x} {y}h{x2 - x}v1h-{x2 - x}z")
+                x = x2
+            else:
+                x += 1
+    return (f'<svg class="{cls}" viewBox="0 0 8 8" aria-hidden="true" '
+            f'shape-rendering="crispEdges"><path d="{"".join(d)}"/></svg>')
+
+
+def layout(title, body, user=None, bodycls=""):
+    esc = html.escape
+    html_lang = "zh-CN" if get_lang() == "zh" else "en"
+    alt_lang = "EN" if get_lang() == "zh" else "中文"
+    lang_link = ('<a class="icon lang" href="%s" aria-label="%s">%s</a>'
+                 % (esc(lang_href()), esc(t("切换语言")), esc(alt_lang)))
+    if user:
+        groups = [
+            (t("邮件"), [("/inbox", t("收件箱")), ("/sent", t("已发送")), ("/compose", t("写邮件")),
+                     ("/drafts", t("草稿")), ("/starred", t("星标")), ("/archive", t("归档")),
+                     ("/trash", t("垃圾箱")), ("/oneshot", t("一次性"))]),
+            (t("工具"), [("/search", t("搜索")), ("/peers", t("节点")), ("/pgp", "PGP"),
+                     ("/import", t("导入")), ("/export", t("导出"))]
+                     + ([("/admin", t("管理"))] if user.lower() in admins() else [])),
+            (t("账户"), [("/users", t("用户")), ("/recovery", t("恢复码")), ("/passwd", t("改密码")),
+                     ("/logout", t("退出"))]),
+        ]
+        try:
+            _ns = q("SELECT COUNT(*) n FROM messages WHERE (recipient=? AND del_r=0 "
+                    "AND star_r=1) OR (sender=? AND del_s=0 AND star_s=1)",
+                    (user, user), one=True)["n"]
+        except Exception:
+            _ns = 0
+        if _ns:
+            groups = [(g, [(h, t("星标 {n}").format(n=_ns) if h == "/starred" else lbl)
+                           for h, lbl in items]) for g, items in groups]
+        grps = []
+        for gname, items in groups:
+            links = "".join(
+                '<a href="%s"%s>%s</a>' % (h, ' class="danger"' if h == "/logout" else "",
+                                           esc(lbl))
+                for h, lbl in items)
+            grps.append('<div class="grp"><span class="grp-t">%s</span>%s</div>'
+                        % (esc(gname), links))
+        drawer = ('<aside class="drawer" id="drawer">'
+                  '<div class="dr-head"><span>' + esc(user) + '</span>'
+                  '<button class="icon" id="close-btn" aria-label="' + esc(t("关闭")) + '">'
+                  + px("close") + '</button></div>'
+                  + "".join(grps) + '</aside>'
+                  '<div class="scrim" id="scrim"></div>')
+        bar = ('<header class="appbar">'
+               '<button class="icon" id="menu-btn" aria-label="' + esc(t("菜单")) + '">'
+               + px("menu") + '</button>'
+               '<span class="ttl">' + esc(title) + '</span>'
+               + lang_link +
+               '<a class="icon" href="/search" aria-label="' + esc(t("搜索")) + '">'
+               + px("search") + '</a></header>')
+        tabbar = ('<nav class="tabbar">'
+                  '<a href="/inbox">' + px("inbox") + esc(t("收件箱")) + '</a>'
+                  '<a href="/sent">' + px("sent") + esc(t("已发送")) + '</a>'
+                  '<a href="/drafts">' + px("drafts") + esc(t("草稿")) + '</a>'
+                  '<a href="/starred">' + px("star") + esc(t("星标"))
+                  + (f'<span class="tb-n">{_ns if _ns < 100 else "99+"}</span>'
+                     if _ns else '')
+                  + '</a></nav>')
+        fab = '<a class="fab" href="/compose">' + px("compose") + esc(t("写邮件")) + '</a>'
+    else:
+        drawer = tabbar = fab = ""
+        bar = ('<header class="appbar"><span class="ttl">' + px("onion") + esc(NAME or t("洋葱驿站")) + '</span>'
+               + lang_link +
+               '<a class="icon" href="/login" aria-label="' + esc(t("登录")) + '">' + esc(t("登录")) + '</a>'
+               '<a class="icon" href="/register" aria-label="' + esc(t("注册")) + '">' + esc(t("注册")) + '</a></header>')
+    doc = (f'<!doctype html><html lang="{html_lang}"><head><meta charset="utf-8">'
+           f'<meta name="viewport" content="width=device-width,initial-scale=1,'
+           f'viewport-fit=cover">'
+           f'<title>{esc(title)} · {esc(NAME or t("洋葱驿站"))}</title>'
+           f'<link rel="stylesheet" href="/static/app.css?v={_asset_version()}">'
+           f'</head><body class="{bodycls}" data-copied="{esc(t("已复制"))}">'
+           f'{bar}{drawer}<main>{body}</main>'
+           f'{tabbar}{fab}<script src="/static/app.js?v={_asset_version()}" defer></script>'
+           '</body></html>')
+    return doc.encode("utf-8")
+
+
+def ago(ts):
+    d = int(time.time() - ts)
+    if d < 60:
+        return t("{n} 秒前").format(n=d)
+    if d < 3600:
+        return t("{n} 分钟前").format(n=d // 60)
+    if d < 86400:
+        return t("{n} 小时前").format(n=d // 3600)
+    return time.strftime("%Y-%m-%d %H:%M", time.localtime(ts))
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "OnionPost/1.0"
+
+    def log_message(self, fmt, *args):
+        print("[mail] %s - %s" % (self.address_string(), fmt % args), flush=True)
+
+    # ---- 响应工具 ----
+    def send(self, body, code=200, cookie=None, ctype="text/html; charset=utf-8"):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
+        self.send_header("Pragma", "no-cache")
+        cookie = cookie or getattr(self, "_lang_cookie", None)
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_download(self, data, filename, ctype="application/octet-stream"):
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Disposition",
+                         "attachment; filename*=UTF-8''" + urllib.parse.quote(filename))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def see_other(self, loc, cookie=None):
+        self.send_response(303)
+        self.send_header("Location", loc)
+        cookie = cookie or getattr(self, "_lang_cookie", None)
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def req_lang(self):
+        qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        code = (qs.get("lang") or [""])[0].strip().lower()
+        if code in LANGS:
+            self._lang_cookie = f"lang={code}; Path=/; Max-Age=31536000; SameSite=Lax"
+            set_lang(code, self.path)
+            return code
+        self._lang_cookie = None
+        raw = self.headers.get("Cookie", "")
+        code = ""
+        for part in raw.split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == "lang":
+                code = v.strip()
+        if code not in LANGS:
+            al = (self.headers.get("Accept-Language") or "").lower()
+            code = "zh" if al.startswith("zh") else "en"
+        set_lang(code, self.path)
+        return code
+
+    def me(self):
+        raw = self.headers.get("Cookie", "")
+        for part in raw.split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == "mail_session":
+                return read_session(v)
+        return None
+
+    def form(self):
+        self._files = []
+        n = int(self.headers.get("Content-Length", "0"))
+        raw = self.rfile.read(n) if n > 0 else b""
+        ctype = self.headers.get("Content-Type", "")
+        if ctype.lower().startswith("multipart/form-data"):
+            return self.parse_multipart(raw, ctype)
+        return urllib.parse.parse_qs(raw.decode("utf-8", "replace"))
+
+    def parse_multipart(self, raw, ctype):
+        fields = {}
+        msg = BytesParser(policy=email_policy).parsebytes(
+            b"Content-Type: " + ctype.encode("utf-8", "replace") +
+            b"\r\nMIME-Version: 1.0\r\n\r\n" + raw)
+        for part in msg.walk():
+            if part.get_content_maintype() == "multipart":
+                continue
+            name = part.get_param("name", header="content-disposition")
+            if not name:
+                continue
+            filename = part.get_filename()
+            payload = part.get_payload(decode=True) or b""
+            if filename:
+                self._files.append((name, filename, part.get_content_type(), payload))
+            else:
+                try:
+                    val = payload.decode(part.get_content_charset() or "utf-8", "replace")
+                except Exception:
+                    val = payload.decode("utf-8", "replace")
+                fields.setdefault(name, []).append(val)
+        return fields
+
+    def val(self, d, k, default=""):
+        return d.get(k, [default])[0]
+
+    def need_login(self):
+        u = self.me()
+        if not u:
+            self.see_other("/login")
+        return u
+
+    # ---- GET ----
+    def do_GET(self):
+        path = urllib.parse.urlparse(self.path).path
+        self.req_lang()
+        if path.startswith("/lang/"):
+            code = path[6:].strip("/").lower()
+            if code not in LANGS:
+                code = "en"
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            nxt = (qs.get("next") or ["/"])[0]
+            if not nxt.startswith("/") or nxt.startswith("//"):
+                nxt = "/"
+            return self.see_other(nxt, f"lang={code}; Path=/; Max-Age=31536000; SameSite=Lax")
+        if path == "/_health":
+            return self.send(b"ok\n")
+        if path.startswith("/static/"):
+            return self.page_static(path[8:])
+        u = self.me()
+        if path == "/":
+            return self.see_other("/inbox" if u else "/login")
+        if path in ("/.well-known/onionpost.json", "/federation.json"):
+            return self.page_federation_json()
+        if path in ("/federation/nodes", "/federation/nodes.json", "/.well-known/onionpost-nodes.json"):
+            return self.page_fed_nodes()
+        if path.startswith("/fed/pgp-key/"):
+            return self.page_fed_pgp_key(path[len("/fed/pgp-key/"):])
+        if path == "/login":
+            return self.page_login()
+        if path == "/register":
+            return self.page_register()
+        if path == "/logout":
+            return self.see_other("/login", "mail_session=; Path=/; Max-Age=0; HttpOnly")
+        if path == "/inbox":
+            return self.page_inbox(0)
+        if path.startswith("/inbox/"):
+            return self.page_inbox(int(re.sub(r"\D", "", path[7:]) or 0))
+        if path == "/sent":
+            return self.page_sent()
+        if path == "/compose":
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            did = (qs.get("draft") or [""])[0]
+            if u and did:
+                drow = q("SELECT * FROM drafts WHERE id=? AND owner=?",
+                         (int(re.sub(r"\D", "", did) or 0), u), one=True)
+                if drow:
+                    return self.page_compose(drow["recipient"], drow["subject"],
+                                             drow["body"], draft_id=drow["id"])
+            to = (qs.get("to") or [""])[0]
+            rid = (qs.get("re") or [""])[0]
+            fid = (qs.get("fwd") or [""])[0]
+            subj, btxt = "", ""
+            if u and (rid or fid):
+                m0 = int(re.sub(r"\D", "", rid or fid) or 0)
+                mrow = q("SELECT * FROM messages WHERE id=?", (m0,), one=True)
+                if mrow and u in (mrow["recipient"], mrow["sender"]):
+                    other = (mrow["sender"] if u == mrow["recipient"]
+                             else mrow["recipient"])
+                    if not to:
+                        to = disp(other)
+                    s0 = mrow["subject"] or ""
+                    if rid:
+                        subj = s0 if s0.lower().startswith("re:") else "Re: " + s0
+                    else:
+                        subj = s0 if s0.lower().startswith("fwd:") else "Fwd: " + s0
+                        btxt = "\n\n" + t("----- 原邮件 -----") + "\n" + (mrow["body"] or "")
+            return self.page_compose(to, subj, btxt)
+        if path == "/drafts":
+            return self.page_drafts()
+        if path == "/trash":
+            return self.page_trash()
+        if path.startswith("/trash/"):
+            return self.page_trash(int(re.sub(r"\D", "", path[7:]) or 0))
+        if path == "/oneshot":
+            return self.page_oneshot()
+        if path.startswith("/s/"):
+            return self.page_oneshot_view(path[3:])
+        if path == "/peers":
+            return self.page_peers()
+        if path == "/directory.json":
+            return self.page_directory_json()
+        if path == "/export":
+            return self.page_export()
+        if path == "/import":
+            return self.page_import()
+        if path == "/search":
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            _sp = (qs.get("p") or ["0"])[0]
+            return self.page_search((qs.get("q") or [""])[0],
+                                    int(re.sub(r"\D", "", _sp) or 0))
+        if path == "/archive":
+            return self.page_archive()
+        if path.startswith("/archive/"):
+            return self.page_archive(int(re.sub(r"\D", "", path[9:]) or 0))
+        if path == "/starred":
+            return self.page_starred()
+        if path.startswith("/starred/"):
+            return self.page_starred(int(re.sub(r"\D", "", path[9:]) or 0))
+        if path.startswith("/att/"):
+            return self.page_attach(path[5:])
+        if path == "/users":
+            return self.page_users()
+        if path == "/admin":
+            return self.page_admin()
+        if path == "/pgp":
+            return self.page_pgp()
+        if path.startswith("/pgp/key/"):
+            return self.page_pubkey(path[len("/pgp/key/"):])
+        if path == "/recovery":
+            return self.page_recovery()
+        if path == "/reset":
+            return self.page_reset()
+        if path == "/passwd":
+            return self.page_passwd()
+        if path.startswith("/msg/"):
+            return self.page_msg(path[5:])
+        return self.send(layout("404", "<p class='muted'>" + t("未找到") + "</p>", u), 404)
+
+    def page_login(self, error="", name=""):
+        body = ('<form method="post" action="/login">'
+                f'<input type="text" name="u" placeholder="{html.escape(t("用户名"))}" value="{html.escape(name)}" '
+                'autocapitalize="off" autocorrect="off" spellcheck="false" required>'
+                f'<input type="password" name="p" placeholder="{html.escape(t("密码"))}" required>'
+                f'<button type="submit">{html.escape(t("登录"))}</button></form>'
+                f'<p class="muted">{html.escape(t("还没有账号？"))}<a href="/register">{html.escape(t("注册一个"))}</a> · '
+                f'<a href="/reset">{html.escape(t("用恢复码重置密码"))}</a></p>')
+        if error:
+            body = f'<p style="color:#ff8080">{html.escape(error)}</p>' + body
+        return self.send(layout(t("登录"), body))
+
+    def page_register(self, error="", name=""):
+        cq, ck = chal()
+        body = ('<form method="post" action="/register">'
+                f'<input type="text" name="u" placeholder="{html.escape(t("用户名（3-20 位小写字母数字 . _ -）"))}" '
+                f'value="{html.escape(name)}" autocapitalize="off" autocorrect="off" '
+                'spellcheck="false" required>'
+                f'<input type="password" name="p" placeholder="{html.escape(t("密码（至少 8 位）"))}" required>'
+                f'<input type="text" name="a" placeholder="{cq}" inputmode="numeric" required>'
+                f'<input type="hidden" name="k" value="{ck}">'
+                f'<button type="submit">{html.escape(t("注册"))}</button></form>'
+                f'<p class="muted">{html.escape(t("注册后你的地址就是 "))}<b>{html.escape(t("用户名"))}@{DOMAIN}</b>。'
+                + html.escape(t("不需要邮箱或手机号；这里没有你的 IP，也没有找回密码的途径——请自己记牢。")) + '</p>')
+        if error:
+            body = f'<p style="color:#ff8080">{html.escape(error)}</p>' + body
+        return self.send(layout(t("注册"), body))
+
+    def purge_msg(self, u, mid):
+        """彻底删除一封（写 purge 标记；双方都已清或对方不在本机则真删）"""
+        row = q("SELECT * FROM messages WHERE id=?", (mid,), one=True)
+        if not row or u not in (row["sender"], row["recipient"]):
+            return
+        if u == row["recipient"]:
+            q("UPDATE messages SET del_r=1, purge_r=1 WHERE id=?", (mid,))
+        else:
+            q("UPDATE messages SET del_s=1, purge_s=1 WHERE id=?", (mid,))
+        row = q("SELECT * FROM messages WHERE id=?", (mid,), one=True)
+        if not row:
+            return
+        rec_local = bool(q("SELECT 1 FROM users WHERE name=?", (row["recipient"],), one=True))
+        sen_local = bool(q("SELECT 1 FROM users WHERE name=?", (row["sender"],), one=True))
+        if ((not rec_local) or row["purge_r"]) and ((not sen_local) or row["purge_s"]):
+            q("DELETE FROM messages WHERE id=?", (mid,))
+            remove_attachments(mid)
+
+    def _valid_back(self, b):
+        if b in ("/inbox", "/sent", "/archive", "/trash", "/starred"):
+            return True
+        return bool(re.fullmatch(r"/(?:starred|archive|trash)/\d+", b or ""))
+
+    def back_to(self, d, default="/inbox"):
+        b = self.val(d, "next")
+        return b if self._valid_back(b) else default
+
+    def swipe_form(self, u, action, label, mid, back=None, cls="act"):
+        nxt = (f'<input type="hidden" name="next" value="{back}">'
+               if back else '')
+        return (f'<form method="post" action="{action}">'
+                f'<input type="hidden" name="c" value="{csrf_for(u)}">'
+                f'<input type="hidden" name="id" value="{int(mid)}">'
+                + nxt +
+                f'<button class="{cls}" type="submit">{label}</button></form>')
+
+    def swipe_acts(self, u, mid, back, items=None):
+        items = items or [("/archive", t("归档"), "act"),
+                          ("/delete", t("删除"), "act del")]
+        return ('<div class="acts">' + "".join(
+            self.swipe_form(u, a, lbl, mid, back, cls) for a, lbl, cls in items)
+            + '</div>')
+
+    def page_inbox(self, page=0):
+        u = self.me()
+        if not u:
+            return self.see_other("/login")
+        per = 30
+        rows = q("SELECT id, sender, subject, created, read, star_r FROM messages "
+                 "WHERE recipient=? AND del_r=0 AND arch_r=0 ORDER BY created DESC LIMIT ? OFFSET ?",
+                 (u, per, page * per))
+        unread = q("SELECT COUNT(*) n FROM messages WHERE recipient=? AND del_r=0 AND arch_r=0 AND read=0",
+                   (u,), one=True)["n"]
+        items = "".join(
+            f'<li class="swipe {"unread" if not r["read"] else ""}">'
+            f'<div class="row">'
+            f'<a href="/msg/{r["id"]}">{html.escape(r["subject"] or t("(无主题)"))}'
+            + (px("star", "pxi pxi-in") if r["star_r"] else "") + '</a>'
+            f'<div class="muted">{html.escape(r["sender"])} · {ago(r["created"])}</div></div>'
+            + self.swipe_acts(u, r["id"], "/inbox") + '</li>'
+            for r in rows) or ("<li class='muted'>" + html.escape(t("收件箱是空的")) + "</li>")
+        nav = ""
+        if page > 0:
+            nav += f'<a href="/inbox/{page - 1}">{html.escape(t("上一页"))}</a> '
+        nav += f'<a href="/inbox/{page + 1}">{html.escape(t("下一页"))}</a>'
+        ext_addr = f"{u}@{onion_host()}" if onion_host() else ""
+        local_addr = address(u)
+        usage_txt = t("未读 {n} 封 · 空间 {used} / {quota} · 列表可向左滑：归档 / 删除").format(
+            n=unread, used=human_bytes(user_usage(u)), quota=human_bytes(user_quota(u)))
+        body = (f'<div class="addr"><div>'
+                f'<span class="lbl">{html.escape(t("我的地址"))}</span>'
+                f'<b class="mono">{html.escape(local_addr)}</b>'
+                + (f'<div class="muted">{html.escape(t("对外："))}{html.escape(ext_addr)} '
+                   f'<button class="ghost" type="button" '
+                   f'data-copy="{html.escape(ext_addr)}">{html.escape(t("复制"))}</button></div>'
+                   if ext_addr else '')
+                + f'</div><button class="ghost" type="button" '
+                  f'data-copy="{html.escape(local_addr)}">{html.escape(t("复制地址"))}</button></div>'
+                f'<p class="muted">{html.escape(usage_txt)}</p>'
+                f'<ul class="msg">{items}</ul>'
+                f'<p class="muted">{nav}</p>')
+        return self.send(layout(t("收件箱"), body, u))
+
+    def page_sent(self):
+        u = self.me()
+        if not u:
+            return self.see_other("/login")
+        rows = q("SELECT id, recipient, subject, created, ext, delivered, failed, attempts, last_err "
+                 "FROM messages WHERE sender=? AND del_s=0 ORDER BY created DESC LIMIT 60", (u,))
+        def mark(r):
+            if not r["ext"]:
+                return ""
+            if r["delivered"]:
+                return t(" · 已投递")
+            if r["failed"]:
+                return t(" · 失败")
+            return t(" · 待投递")
+        items = "".join(
+            f'<li class="swipe"><div class="row">'
+            f'<a href="/msg/{r["id"]}">{html.escape(r["subject"] or t("(无主题)"))}</a>'
+            f'<div class="muted">{html.escape(t("发给 {to} · {ago}{mark}").format(to=disp(r["recipient"]), ago=ago(r["created"]), mark=mark(r)))}</div></div>'
+            + self.swipe_acts(u, r["id"], "/sent") + '</li>'
+            for r in rows) or ("<li class='muted'>" + html.escape(t("还没发过邮件")) + "</li>")
+        body = (f'<p class="muted">{html.escape(t("列表可向左滑：归档 / 删除"))}</p>'
+                f'<ul class="msg">{items}</ul>')
+        return self.send(layout(t("已发送"), body, u))
+
+    def page_compose(self, to="", subject="", body_text="", error="", draft_id=0):
+        u = self.me()
+        if not u:
+            return self.see_other("/login")
+        L = json.dumps({"nopgp": t("收件人没有 PGP 公钥，无法加密发送"),
+                        "nopeer": t("对方节点未在联邦节点中登记，无法获取其公钥"),
+                        "unreach": t("无法连接对方节点获取公钥，请稍后重试"),
+                        "fail": t("PGP 加密失败: ")}, ensure_ascii=False)
+        body = ('<form method="post" action="/send" enctype="multipart/form-data">'
+                f'<input type="hidden" name="c" value="{csrf_for(u)}">'
+                f'<input type="hidden" name="did" value="{int(draft_id or 0)}">'
+                f'<input type="text" name="to" placeholder="{html.escape(t("收件人，如 someone@{domain} 或对方洋葱地址").format(domain=DOMAIN))}" '
+                f'value="{html.escape(to)}" autocapitalize="off" autocorrect="off">'
+                f'<input type="text" name="s" placeholder="{html.escape(t("主题"))}" value="{html.escape(subject)}">'
+                f'<textarea name="b" placeholder="{html.escape(t("正文"))}">{html.escape(body_text)}</textarea>'
+                f'<p class="muted">{html.escape(t("附件（最多 10 个，单个 ≤10MB；支持 jpg/png/gif/pdf/txt/zip/docx/xlsx）"))}</p>'
+                '<input type="file" name="f" multiple>'
+                '<input type="hidden" name="enc" value="0">'
+                f'<p><label><input type="checkbox" id="pgp-enc"> {html.escape(t("使用收件人 OpenPGP 公钥加密"))}</label></p>'
+                f'<p><button type="submit" name="act" value="send">{html.escape(t("发送"))}</button> '
+                f'<button type="submit" name="act" value="draft" class="ghost">{html.escape(t("保存草稿"))}</button></p></form>'
+                '<script src="/static/openpgp.min.js"></script><script>'
+                '(function(){const L=' + L + ';const f=document.querySelector(\'form[action="/send"]\');if(!f)return;'
+                'f.addEventListener("submit",async function(ev){const chk=document.getElementById("pgp-enc");'
+                'if(!chk||!chk.checked||f.dataset.done==="1")return;ev.preventDefault();'
+                'const to=f.querySelector(\'[name="to"]\').value.trim().toLowerCase();'
+                'const b=f.querySelector(\'[name="b"]\');const e=f.querySelector(\'[name="enc"]\');'
+                'try{const r=await fetch("/pgp/key/"+encodeURIComponent(to));'
+                'if(!r.ok){let m=L.nopgp;try{const j=await r.json();if(j.error==="unknown peer")m=L.nopeer;else if(j.error==="peer unreachable")m=L.unreach;}catch(_){}alert(m);return;}'
+                'const j=await r.json();const pk=await openpgp.readKey({armoredKey:j.pubkey});'
+                'const msg=await openpgp.createMessage({text:b.value});'
+                'const armored=await openpgp.encrypt({message:msg,encryptionKeys:pk});'
+                'b.value=armored;e.value="1";f.dataset.done="1";'
+                'const act=document.createElement("input");act.type="hidden";act.name="act";act.value="send";f.appendChild(act);f.submit();'
+                '}catch(err){alert(L.fail+err);}});})();</script>')
+        if error:
+            body = f'<p style="color:#ff8080">{html.escape(error)}</p>' + body
+        return self.send(layout(t("写邮件"), body, u))
+
+    def page_users(self):
+        u = self.me()
+        if not u:
+            return self.see_other("/login")
+        rows = q("SELECT name, created FROM users ORDER BY created DESC LIMIT 300")
+        items = "".join(f'<li><a href="/compose?to={urllib.parse.quote(address(r["name"]))}">'
+                        f'{html.escape(disp(r["name"]))}</a>'
+                        f'<span class="muted"> · {html.escape(t("{ago}加入").format(ago=ago(r["created"])))}</span></li>' for r in rows)
+        return self.send(layout(t("用户"), f'<ul class="msg">{items}</ul>', u))
+
+    def page_admin(self, msg=""):
+        u = self.me()
+        if not u:
+            return self.see_other("/login")
+        if u.lower() not in admins():
+            return self.send(layout("404", "<p class='muted'>" + t("未找到") + "</p>", u), 404)
+        rows = q("SELECT name, created, quota_bytes FROM users ORDER BY created")
+        users_html = "".join(
+            f'<li><b>{html.escape(disp(r["name"]))}</b>'
+            f'<span class="muted"> · {html.escape(t("已用 {used} / {quota} · {ago}").format(used=human_bytes(user_usage(r["name"])), quota=human_bytes(r["quota_bytes"]), ago=ago(r["created"])))}</span>'
+            '<form method="post" action="/admin/quota" class="bulk">'
+            f'<input type="hidden" name="c" value="{csrf_for(u)}">'
+            f'<input type="hidden" name="un" value="{html.escape(r["name"])}">'
+            f'<input type="text" name="size" value="{human_bytes(r["quota_bytes"])}" '
+            'inputmode="text" autocapitalize="off" spellcheck="false">'
+            f'<button type="submit">{html.escape(t("改配额"))}</button></form></li>'
+            for r in rows)
+        qrows = q("SELECT id, recipient, attempts, failed, delivered, next_try_at, last_err "
+                  "FROM messages WHERE ext=1 AND delivered=0 ORDER BY created DESC LIMIT 50")
+        if qrows:
+            qhtml = "".join(
+                f'<li><a href="/msg/{r["id"]}">#{r["id"]} {html.escape(disp(r["recipient"]))}</a>'
+                f'<span class="muted"> · {html.escape(t(" · 失败") if r["failed"] else t(" · 待投递"))}'
+                + html.escape(t(" · 尝试 {n} 次").format(n=r["attempts"]))
+                + (f' · {html.escape(r["last_err"])}' if r["last_err"] else '')
+                + '</span></li>' for r in qrows)
+        else:
+            qhtml = "<li class='muted'>" + html.escape(t("没有待投递或失败的邮件")) + "</li>"
+        body = ((f'<p style="color:#ff8080">{html.escape(msg)}</p>' if msg else '')
+                + f'<p class="muted">{html.escape(t("用户 {n} 个 · 待投递/失败 {m} 封").format(n=len(rows), m=len(qrows)))}</p>'
+                f'<h2>{html.escape(t("用户与配额"))}</h2><ul class="msg">{users_html}</ul>'
+                f'<h2>{html.escape(t("投递队列"))}</h2><ul class="msg">{qhtml}</ul>')
+        return self.send(layout(t("管理"), body, u))
+
+    def page_static(self, name):
+        name = os.path.basename(name)
+        types = {"openpgp.min.js": "application/javascript; charset=utf-8",
+                 "app.js": "application/javascript; charset=utf-8",
+                 "app.css": "text/css; charset=utf-8"}
+        if name not in types:
+            return self.send(b"not found", 404)
+        try:
+            data = open(os.path.join(STATIC_DIR, name), "rb").read()
+        except OSError:
+            return self.send(b"not found", 404)
+        qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        if name in ("app.css", "app.js") and qs.get("v"):
+            # 带版本号：可长期缓存
+            cache = "public, max-age=2592000, immutable"
+        else:
+            cache = "public, max-age=604800"
+        self.send_response(200)
+        self.send_header("Content-Type", types[name])
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", cache)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def page_pgp(self):
+        u = self.me()
+        if not u:
+            return self.see_other("/login")
+        row = q("SELECT pubkey, updated FROM pgp_keys WHERE user=?", (u,), one=True)
+        status = (t("已发布公钥（更新于 {t}）").format(t=time.strftime("%Y-%m-%d %H:%M", time.localtime(row["updated"])))
+                  if row else t("尚未发布公钥"))
+        pub = row["pubkey"] if row else ""
+        form = ('<p class="muted">' + html.escape(t("PGP 状态：")) + html.escape(status) + '</p>'
+                f'<p class="muted">{html.escape(t("私钥只保存在你的浏览器 localStorage 中（由口令加密），不会上传到服务器；服务器只保存公钥。"))}</p>'
+                '<form method="post" action="/pgp">'
+                f'<input type="hidden" name="c" value="{csrf_for(u)}">'
+                f'<textarea name="pubkey" placeholder="{html.escape(t("粘贴 ASCII-armored PGP 公钥"))}">{html.escape(pub)}</textarea>'
+                f'<button type="submit">{html.escape(t("保存公钥"))}</button></form>'
+                f'<p><button type="button" id="genkey" class="ghost">{html.escape(t("在浏览器生成 OpenPGP 密钥对"))}</button></p>'
+                '<p><span id="pgp-msg" class="muted"></span></p>'
+                f'<p class="muted">{html.escape(t("本地私钥备份："))}</p>'
+                f'<p><button type="button" id="expriv" class="ghost">{html.escape(t("导出私钥"))}</button> '
+                '<input type="file" id="privfile" accept=".asc,.txt">'
+                f'<button type="button" id="impriv" class="ghost">{html.escape(t("导入私钥到浏览器"))}</button></p>')
+        L = json.dumps({
+            "lib": t("OpenPGP 库未加载，请刷新页面后重试"),
+            "pass": t("设置 PGP 私钥口令（用于保护本地私钥）"),
+            "needpass": t("必须设置口令"),
+            "gen": t("正在生成密钥，请稍候…"),
+            "pubfail": t("公钥发布失败 HTTP "),
+            "ok": t("密钥已生成并发布公钥"),
+            "fail": t("生成失败: "),
+            "nokey": t("没有找到本地私钥"),
+            "pick": t("请选择私钥文件"),
+            "imported": t("私钥已导入浏览器"),
+            "badkey": t("私钥格式错误: "),
+        }, ensure_ascii=False)
+        script = ('<script src="/static/openpgp.min.js"></script><script>'
+                  f'const PGU={json.dumps(u)};const PGA={json.dumps(address(u))};const PGC={json.dumps(csrf_for(u))};const L={L};'
+                  'const mst=(t)=>{const e=document.getElementById("pgp-msg");if(e)e.textContent=t;};'
+                  'document.getElementById("genkey").onclick=async()=>{'
+                  'if(!window.openpgp){alert(L.lib);return;}'
+                  'const pass=prompt(L.pass);if(pass===null)return;'
+                  'if(!pass){alert(L.needpass);return;}'
+                  'try{mst(L.gen);'
+                  'const kp=await window.openpgp.generateKey({type:"ecc",curve:"curve25519",userIDs:[{name:PGU}],passphrase:pass,format:"armored"});'
+                  'localStorage.setItem("pgp_priv_"+PGU,kp.privateKey);'
+                  'const r=await fetch("/pgp",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({c:PGC,pubkey:kp.publicKey})});'
+                  'if(!r.ok){mst(L.pubfail+r.status);alert(L.pubfail+r.status);return;}'
+                  'mst(L.ok);alert(L.ok);location.reload();'
+                  '}catch(e){mst(L.fail+e);alert(L.fail+e);}};'
+                  'document.getElementById("expriv").onclick=()=>{const k=localStorage.getItem("pgp_priv_"+PGU);if(!k){alert(L.nokey);return;}const b=new Blob([k],{type:"application/pgp-keys"});const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="onionpost-"+PGU+"-private.asc";a.click();};'
+                  'document.getElementById("impriv").onclick=()=>{const f=document.getElementById("privfile").files[0];if(!f){alert(L.pick);return;}const fr=new FileReader();fr.onload=async()=>{try{await openpgp.readPrivateKey({armoredKey:fr.result});localStorage.setItem("pgp_priv_"+PGU,fr.result);alert(L.imported);}catch(e){alert(L.badkey+e);}};fr.readAsText(f);};'
+                  '</script>')
+        return self.send(layout(t("PGP 密钥"), form + script, u))
+
+    def post_pgp(self, d):
+        u = self.me()
+        if not u:
+            return self.see_other("/login")
+        pub = self.val(d, "pubkey").strip()
+        if "BEGIN PGP PUBLIC KEY BLOCK" not in pub:
+            return self.send(layout(t("PGP 密钥"), f"<p style='color:#ff8080'>{html.escape(t('不是有效的 ASCII-armored PGP 公钥'))}</p><p><a href='/pgp'>{html.escape(t('返回'))}</a></p>", u), 400)
+        q("INSERT OR REPLACE INTO pgp_keys(user, pubkey, updated) VALUES(?,?,?)",
+          (u, pub, time.time()))
+        return self.see_other("/pgp")
+
+    def page_pubkey(self, raw):
+        if not self.me():
+            return self.send(b'{"error":"login required"}', 401, ctype="application/json; charset=utf-8")
+        addr = urllib.parse.unquote(raw).strip().lower()
+        name, _, dom = addr.partition("@")
+        name, dom = name.strip(), dom.strip()
+        if not name:
+            return self.send(b'{"error":"bad address"}', 400, ctype="application/json; charset=utf-8")
+        if dom and dom not in domains():
+            peer = fed_peer_by_domain(dom)
+            if not peer or not peer.get("onion"):
+                return self.send(b'{"error":"unknown peer"}', 404, ctype="application/json; charset=utf-8")
+            onion = peer["onion"]
+            ck = (name, onion)
+            cached = _PGP_CACHE.get(ck)
+            if cached and time.time() - cached[1] < _PGP_CACHE_TTL:
+                pub = cached[0]
+            else:
+                try:
+                    pub = fed_pgp_fetch(onion, name)
+                except Exception as e:
+                    print(f"[pgp] fetch {name}@{dom} from {onion} failed: {e}", flush=True)
+                    return self.send(b'{"error":"peer unreachable"}', 502, ctype="application/json; charset=utf-8")
+                if pub:
+                    _PGP_CACHE[ck] = (pub, time.time())
+            if not pub:
+                return self.send(b'{"error":"no key"}', 404, ctype="application/json; charset=utf-8")
+            return self.send(json.dumps({"user": name, "domain": dom, "pubkey": pub}).encode("utf-8"),
+                             ctype="application/json; charset=utf-8")
+        row = q("SELECT pubkey FROM pgp_keys WHERE user=?", (name,), one=True)
+        if not row:
+            return self.send(b'{"error":"no key"}', 404, ctype="application/json; charset=utf-8")
+        return self.send(json.dumps({"user": name, "pubkey": row["pubkey"]}).encode("utf-8"),
+                         ctype="application/json; charset=utf-8")
+
+    def page_recovery(self):
+        u = self.me()
+        if not u:
+            return self.see_other("/login")
+        row = q("SELECT recovery_codes FROM users WHERE name=?", (u,), one=True)
+        try:
+            n = len(json.loads((row["recovery_codes"] if row else "") or "[]"))
+        except Exception:
+            n = 0
+        body = (f'<p class="muted">{html.escape(t("当前保存的可用恢复码：{n} 个。恢复码用于忘记密码时重设密码，每个只能使用一次；生成新恢复码会作废旧恢复码。").format(n=n))}</p>'
+                '<form method="post" action="/recovery">'
+                f'<input type="hidden" name="c" value="{csrf_for(u)}">'
+                f'<button type="submit">{html.escape(t("生成新的 8 个恢复码"))}</button></form>')
+        return self.send(layout(t("恢复码"), body, u))
+
+    def page_reset(self, error=""):
+        body = ('<form method="post" action="/reset">'
+                f'<input type="text" name="u" placeholder="{html.escape(t("用户名"))}" autocapitalize="off" required>'
+                f'<input type="text" name="code" placeholder="{html.escape(t("恢复码，如 ABCD-1234"))}" autocapitalize="characters" required>'
+                f'<input type="password" name="new" placeholder="{html.escape(t("新密码（至少 8 位）"))}" required>'
+                f'<button type="submit">{html.escape(t("重置密码"))}</button></form>'
+                f'<p class="muted">{html.escape(t("没有恢复码？无法找回：匿名邮箱无手机号/备用邮箱。"))}</p>')
+        if error:
+            body = f'<p style="color:#ff8080">{html.escape(error)}</p>' + body
+        return self.send(layout(t("重置密码"), body))
+
+    def page_passwd(self, error=""):
+        u = self.me()
+        if not u:
+            return self.see_other("/login")
+        body = ('<form method="post" action="/passwd">'
+                f'<input type="hidden" name="c" value="{csrf_for(u)}">'
+                f'<input type="password" name="old" placeholder="{html.escape(t("当前密码"))}" required>'
+                f'<input type="password" name="new" placeholder="{html.escape(t("新密码（至少 8 位）"))}" required>'
+                f'<button type="submit">{html.escape(t("修改"))}</button></form>')
+        if error:
+            body = f'<p style="color:#ff8080">{html.escape(error)}</p>' + body
+        return self.send(layout(t("改密码"), body, u))
+
+    def page_drafts(self):
+        u = self.me()
+        if not u:
+            return self.see_other("/login")
+        rows = q("SELECT id, recipient, subject, updated FROM drafts WHERE owner=? "
+                 "ORDER BY updated DESC LIMIT 100", (u,))
+        items = "".join(
+            f'<li class="swipe"><div class="row">'
+            f'<a href="/compose?draft={r["id"]}">{html.escape(r["subject"] or t("(无主题)"))}</a>'
+            f'<div class="muted">{html.escape(t("草稿 · {to} · {ago}").format(to=r["recipient"] or t("未填收件人"), ago=ago(r["updated"])))}'
+            '</div></div>'
+            + self.swipe_acts(u, r["id"], None,
+                              [("/delete_draft", t("删除"), "act del")]) + '</li>'
+            for r in rows) or ("<li class='muted'>" + html.escape(t("没有草稿")) + "</li>")
+        body = (f'<p class="muted">{html.escape(t("列表可向左滑：删除"))}</p>'
+                f'<ul class="msg">{items}</ul>')
+        return self.send(layout(t("草稿"), body, u))
+
+    def page_trash(self, page=0):
+        u = self.me()
+        if not u:
+            return self.see_other("/login")
+        page = max(0, page)
+        per = 30
+        where = ("WHERE (recipient=? AND del_r=1 AND purge_r=0) "
+                 "OR (sender=? AND del_s=1 AND purge_s=0)")
+        rows = q("SELECT id, sender, recipient, subject, created FROM messages "
+                 + where + " ORDER BY created DESC LIMIT ? OFFSET ?",
+                 (u, u, per + 1, page * per))
+        more = len(rows) > per
+        rows = rows[:per]
+        total = q("SELECT COUNT(*) n FROM messages " + where, (u, u), one=True)["n"]
+        back = f"/trash/{page}" if page else "/trash"
+        items = "".join(
+            f'<li class="swipe"><div class="row">'
+            f'<a href="/msg/{r["id"]}">{html.escape(r["subject"] or t("(无主题)"))}</a>'
+            f'<div class="muted">{html.escape(disp(r["sender"]))} \u2192 {html.escape(disp(r["recipient"]))}'
+            f' \u00b7 {ago(r["created"])}</div></div>'
+            + self.swipe_acts(u, r["id"], back,
+                              [("/restore", t("恢复"), "act"),
+                               ("/purge", t("彻底删除"), "act del")]) + '</li>'
+            for r in rows) or ("<li class='muted'>" + html.escape(t("垃圾箱是空的")) + "</li>")
+        nav = ""
+        if page > 0:
+            nav += (f'<a href="/trash">{html.escape(t("上一页"))}</a> ' if page == 1
+                    else f'<a href="/trash/{page - 1}">{html.escape(t("上一页"))}</a> ')
+        if more:
+            nav += f'<a href="/trash/{page + 1}">{html.escape(t("下一页"))}</a>'
+        clear = ('' if not total else
+                 '<form method="post" action="/trash_clear" class="bulk" '
+                 "onsubmit=\"return confirm('" + html.escape(t("彻底删除垃圾箱里的全部邮件？此操作不可恢复"), quote=True).replace("'", "\\'") + "')\">"
+                 f'<input type="hidden" name="c" value="{csrf_for(u)}">'
+                 f'<button class="ghost del" type="submit">{html.escape(t("清空垃圾箱"))}</button></form>')
+        body = (f'<p class="muted">{html.escape(t("共 {n} 封 · 列表可向左滑：恢复 / 彻底删除").format(n=total))}</p>' + clear +
+                f'<ul class="msg">{items}</ul>'
+                + (f'<p class="muted">{nav}</p>' if nav else ''))
+        return self.send(layout(t("垃圾箱"), body, u))
+
+    def page_oneshot(self):
+        u = self.me()
+        if not u:
+            return self.see_other("/login")
+        body = (f'<p class="muted">{html.escape(t("创建一次性便签或文件：接收方打开链接一次后，内容立即删除；不论是否打开，过期后自动删除。文件最大 100MB，文字最多 100000 字。"))}</p>'
+                '<form method="post" action="/oneshot" enctype="multipart/form-data">'
+                f'<input type="hidden" name="c" value="{csrf_for(u)}">'
+                f'<textarea name="text" placeholder="{html.escape(t("要发送的一次性文字（可选）"))}"></textarea>'
+                '<input type="file" name="f">'
+                f'<p><label>{html.escape(t("有效期："))}<select name="hours">'
+                f'<option value="1">{html.escape(t("1 小时"))}</option><option value="24" selected>{html.escape(t("24 小时"))}</option>'
+                f'<option value="72">{html.escape(t("3 天"))}</option></select></label></p>'
+                f'<button type="submit">{html.escape(t("创建一次性链接"))}</button></form>')
+        return self.send(layout(t("一次性便签/文件"), body, u))
+
+    def post_oneshot(self, d):
+        u = self.me()
+        if not u:
+            return self.see_other("/login")
+        files = getattr(self, "_files", [])
+        text = self.val(d, "text")
+        try:
+            hours = max(1.0, min(168.0, float(self.val(d, "hours") or 24)))
+        except ValueError:
+            hours = 24.0
+        if files:
+            _field, fname, mime, payload = files[0]
+            if len(payload) > MAX_ONESHOT_FILE:
+                return self.send(layout(t("一次性便签/文件"), "<p class='muted'>" + html.escape(t("文件超过 100MB 限制")) + f"</p><p><a href='/oneshot'>{html.escape(t('返回'))}</a></p>", u), 413)
+            kind, content = "file", None
+            filename = os.path.basename(fname.replace("\\", "/"))[-100:]
+        elif text.strip():
+            if len(text) > MAX_ONESHOT_TEXT:
+                return self.send(layout(t("一次性便签/文件"), "<p class='muted'>" + html.escape(t("文字内容过长")) + f"</p><p><a href='/oneshot'>{html.escape(t('返回'))}</a></p>", u), 413)
+            kind, content, filename, mime = "note", text.encode("utf-8"), "", "text/plain"
+        else:
+            return self.send(layout(t("一次性便签/文件"), "<p class='muted'>" + html.escape(t("请填写文字或选择文件")) + f"</p><p><a href='/oneshot'>{html.escape(t('返回'))}</a></p>", u), 400)
+        token = secrets.token_urlsafe(24)
+        exp = time.time() + hours * 3600
+        stored_name = ""
+        if kind == "file":
+            stored_name = token + ".bin"
+            with open(os.path.join(ONESHOT_DIR, stored_name), "wb") as fh:
+                fh.write(files[0][3])
+        q_ins("INSERT INTO oneshots(token, owner, kind, filename, mime, content, stored_name, expires, created) "
+              "VALUES(?,?,?,?,?,?,?,?,?)", (token, u, kind, filename, mime, content, stored_name, exp, time.time()))
+        link = f"http://{onion_host()}/s/{token}" if onion_host() else f"/s/{token}"
+        body = (f'<p class="muted">{html.escape(t("创建成功，访问一次后自动销毁（有效期至 {t}）。").format(t=time.strftime("%Y-%m-%d %H:%M", time.localtime(exp))))}</p>'
+                f'<p><code>{html.escape(link)}</code></p><p><a href="/oneshot">{html.escape(t("再建一个"))}</a></p>')
+        return self.send(layout(t("一次性链接已创建"), body, u))
+
+    def page_oneshot_view(self, token):
+        row = q("SELECT * FROM oneshots WHERE token=?", (token.strip(),), one=True)
+        if not row or row["expires"] < time.time():
+            if row:
+                if row["stored_name"]:
+                    try:
+                        os.remove(os.path.join(ONESHOT_DIR, os.path.basename(row["stored_name"])))
+                    except OSError:
+                        pass
+                q("DELETE FROM oneshots WHERE id=?", (row["id"],))
+            return self.send(layout(t("链接失效"), "<p class='muted'>" + html.escape(t("链接不存在或已过期")) + "</p>"), 404)
+        q("DELETE FROM oneshots WHERE id=?", (row["id"],))
+        if row["kind"] == "file":
+            data = row["content"] or b""
+            if row["stored_name"]:
+                try:
+                    fp = os.path.join(ONESHOT_DIR, os.path.basename(row["stored_name"]))
+                    data = open(fp, "rb").read()
+                    os.remove(fp)
+                except OSError:
+                    data = b""
+            return self.send_download(data, row["filename"] or "file.bin",
+                                      row["mime"] or "application/octet-stream")
+        text = (row["content"] or b"").decode("utf-8", "replace")
+        body = (f'<p class="muted">{html.escape(t("此一次性便签查看后已自动删除。"))}</p>'
+                f'<pre>{html.escape(text)}</pre>')
+        return self.send(layout(t("一次性便签"), body))
+
+    def page_peers(self):
+        u = self.me()
+        if not u:
+            return self.see_other("/login")
+        peers = load_peers()
+        ident = fed_identity()
+
+        def _peer_line(p):
+            bits = [t("域名：{domain} · 节点：{onion}").format(domain=p.get("domain", ""),
+                                                             onion=p.get("onion", ""))]
+            if p.get("key_id"):
+                bits.append(t("公钥指纹：{kid}").format(kid=p["key_id"]))
+            if p.get("verified_at"):
+                bits.append(t("校验时间：{ts}").format(
+                    ts=time.strftime("%Y-%m-%d %H:%M", time.localtime(p["verified_at"]))))
+            if p.get("status") == "unreachable":
+                bits.append(t("当前不可达"))
+            return " · ".join(bits)
+
+        items = "".join(
+            f'<li><b>{html.escape(p.get("name", ""))}</b>'
+            f'<div class="muted">{html.escape(_peer_line(p))}</div></li>' for p in peers) or ("<li class='muted'>" + html.escape(t("还没有登记节点")) + "</li>")
+        policy_txt = t("开放联邦") if ident["policy"] == "open" else t("白名单联邦")
+        extra = ""
+        if FED_DIRECTORY:
+            cnt = q("SELECT COUNT(*) n FROM fed_registry", one=True)["n"]
+            extra += ('<p class="muted">' + html.escape(t("本节点是公共种子目录节点，已登记节点：{n}").format(n=cnt)) +
+                      ' <a href="/federation/nodes">/federation/nodes</a></p>')
+        if FED_SEED_NODES:
+            extra += ('<p class="muted">' + html.escape(t("种子目录节点：{s} · 自动上报：{a} · 自动同步节点：{b}").format(
+                s=", ".join(FED_SEED_NODES),
+                a=t("已启用") if FED_ANNOUNCE else t("未启用"),
+                b=t("已启用") if FED_AUTO_PEERS else t("未启用"))) + '</p>')
+        body = ('<p class="muted">' + html.escape(t("本地节点洋葱地址：")) + '<code>' + html.escape(onion_host() or t("尚未生成")) +
+                '</code>　<a href="/directory.json">directory.json</a> · '
+                '<a href="/.well-known/onionpost.json">.well-known/onionpost.json</a></p>'
+                f'<p class="muted">{html.escape(t("节点策略：{p}").format(p=policy_txt))}'
+                f' · {html.escape(t("本节点公钥指纹："))}<code>{html.escape(ident["key_id"])}</code></p>'
+                + extra +
+                f'<ul class="msg">{items}</ul>'
+                '<form method="post" action="/peers">'
+                f'<input type="hidden" name="c" value="{csrf_for(u)}">'
+                f'<input type="text" name="name" placeholder="{html.escape(t("节点名称（可选）"))}">'
+                f'<input type="text" name="domain" placeholder="{html.escape(t("邮件域，如 onionpost2"))}" required>'
+                f'<input type="text" name="onion" placeholder="{html.escape(t("节点洋葱主机名，以 .onion 结尾"))}" required>'
+                f'<button type="submit">{html.escape(t("登记节点"))}</button></form>')
+        return self.send(layout(t("联邦节点"), body, u))
+
+    def post_peers(self, d):
+        u = self.me()
+        if not u:
+            return self.see_other("/login")
+        try:
+            register_peer(self.val(d, "name"), self.val(d, "domain"), self.val(d, "onion"))
+        except ValueError as e:
+            return self.send(layout(t("联邦节点"), f"<p style='color:#ff8080'>{html.escape(str(e))}</p><p><a href='/peers'>{html.escape(t('返回'))}</a></p>", u), 400)
+        return self.see_other("/peers")
+
+    def page_federation_json(self):
+        data = fed_identity()
+        return self.send(json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"),
+                         ctype="application/json; charset=utf-8")
+
+    def page_fed_nodes(self):
+        if not FED_DIRECTORY:
+            return self.send(b'{"error":"directory disabled"}', 404,
+                             ctype="application/json; charset=utf-8")
+        data = {"protocol": "onionpost-federation", "version": FED_VERSION,
+                "kind": "directory", "seed": onion_host(), "updated": time.time(),
+                "nodes": fed_directory_nodes()}
+        return self.send(json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"),
+                         ctype="application/json; charset=utf-8")
+
+    def post_fed_announce(self):
+        if not FED_DIRECTORY:
+            return self.send(b'{"error":"directory disabled"}', 404,
+                             ctype="application/json; charset=utf-8")
+        try:
+            n = int(self.headers.get("Content-Length", "0"))
+        except Exception:
+            n = 0
+        raw = self.rfile.read(min(n, 65536)) if n > 0 else b""
+        try:
+            doc = json.loads(raw.decode("utf-8"))
+        except Exception:
+            doc = None
+        if not isinstance(doc, dict):
+            return self.send(b'{"error":"invalid json"}', 400,
+                             ctype="application/json; charset=utf-8")
+        onion = (doc.get("onion") or "").strip().lower()
+        domain = (doc.get("domain") or "").strip().lower()
+        if not _ONION_RE.match(onion) or not domain or "@" in domain or " " in domain:
+            return self.send(b'{"error":"invalid node info"}', 400,
+                             ctype="application/json; charset=utf-8")
+        if onion == onion_host().lower():
+            return self.send(json.dumps({"ok": True, "seed": True}).encode("utf-8"), 200,
+                             ctype="application/json; charset=utf-8")
+        now = time.time()
+        with _FED_ANNOUNCE_LOCK:
+            if now - _FED_ANNOUNCE_LAST.get(onion, 0) < 60:
+                return self.send(b'{"error":"too frequent"}', 429,
+                                 ctype="application/json; charset=utf-8")
+            _FED_ANNOUNCE_LAST[onion] = now
+        existing = q("SELECT 1 FROM fed_registry WHERE onion=?", (onion,), one=True)
+        if not existing:
+            cnt = q("SELECT COUNT(*) n FROM fed_registry", one=True)["n"]
+            if cnt >= FED_REGISTRY_MAX:
+                return self.send(b'{"error":"registry full"}', 507,
+                                 ctype="application/json; charset=utf-8")
+        try:
+            pdoc = fed_fetch_discovery(onion)
+            info = fed_validate_doc(pdoc, onion, domain)
+        except Exception as e:
+            print(f"[fed] announce rejected {onion} ({domain}): {e}", flush=True)
+            return self.send(json.dumps({"error": "verification failed: " + str(e)[:120]},
+                                        ensure_ascii=False).encode("utf-8"),
+                             400, ctype="application/json; charset=utf-8")
+        name = (pdoc.get("name") or doc.get("name") or info["domain"] or onion)[:60]
+        if existing:
+            q("UPDATE fed_registry SET domain=?, name=?, fed_key=?, key_id=?, smtp_port=?, "
+              "policy=?, verified_at=?, checked_at=?, status='ok' WHERE onion=?",
+              (info["domain"], name, info["fed_key"], info["key_id"], info["smtp_port"],
+               info["policy"], now, now, onion))
+        else:
+            q("INSERT INTO fed_registry(onion, domain, name, fed_key, key_id, smtp_port, "
+              "policy, first_seen, verified_at, checked_at, status) "
+              "VALUES(?,?,?,?,?,?,?,?,?,?,'ok')",
+              (onion, info["domain"], name, info["fed_key"], info["key_id"], info["smtp_port"],
+               info["policy"], now, now, now))
+        print(f"[fed] registry updated: {name} {info['domain']} {onion}", flush=True)
+        return self.send(json.dumps({"ok": True, "node": {"name": name, "domain": info["domain"],
+                                                          "onion": onion, "key_id": info["key_id"]}},
+                                    ensure_ascii=False).encode("utf-8"),
+                         200, ctype="application/json; charset=utf-8")
+
+    def page_fed_pgp_key(self, raw):
+        name = urllib.parse.unquote(raw).strip().lower().split("@")[0]
+        row = q("SELECT pubkey FROM pgp_keys WHERE user=?", (name,), one=True) if name else None
+        if not row:
+            return self.send(b'{"error":"no key"}', 404, ctype="application/json; charset=utf-8")
+        return self.send(json.dumps({"user": name, "pubkey": row["pubkey"]}).encode("utf-8"),
+                         ctype="application/json; charset=utf-8")
+
+    def page_directory_json(self):
+        data = {"local": {"name": DOMAIN, "domain": DOMAIN, "onion": onion_host()},
+                "federation": fed_identity(),
+                "peers": load_peers()}
+        return self.send(json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"),
+                         ctype="application/json; charset=utf-8")
+
+    def page_import(self):
+        u = self.me()
+        if not u:
+            return self.see_other("/login")
+        body = (f'<p class="muted">{html.escape(t("上传通过 /export 导出的 ZIP，可导入邮件、草稿和附件。重复导入同一个压缩包会产生重复邮件。"))}</p>'
+                '<form method="post" action="/import" enctype="multipart/form-data">'
+                f'<input type="hidden" name="c" value="{csrf_for(u)}">'
+                '<input type="file" name="fzip" accept=".zip" required>'
+                f'<button type="submit">{html.escape(t("开始导入"))}</button></form>')
+        return self.send(layout(t("导入数据"), body, u))
+
+    def post_import(self, d):
+        u = self.me()
+        if not u:
+            return self.see_other("/login")
+        files = getattr(self, "_files", [])
+        if not files:
+            return self.send(layout(t("导入失败"), "<p class='muted'>" + html.escape(t("没有收到 ZIP 文件")) + f"</p><p><a href='/import'>{html.escape(t('返回'))}</a></p>", u), 400)
+        payload = files[0][3]
+        if len(payload) > 100 * 1024 * 1024:
+            return self.send(layout(t("导入失败"), "<p class='muted'>" + html.escape(t("ZIP 过大")) + f"</p><p><a href='/import'>{html.escape(t('返回'))}</a></p>", u), 413)
+        try:
+            z = zipfile.ZipFile(io.BytesIO(payload))
+            msgs = json.loads(z.read("messages.json").decode("utf-8"))
+            drafts = (json.loads(z.read("drafts.json").decode("utf-8"))
+                      if "drafts.json" in z.namelist() else [])
+        except Exception as e:
+            return self.send(layout(t("导入失败"), f"<p class='muted'>{html.escape(str(e))}</p><p><a href='/import'>{html.escape(t('返回'))}</a></p>", u), 400)
+        imported, att_count = 0, 0
+        for m in msgs:
+            if not isinstance(m, dict):
+                continue
+            oldid = str(m.get("id"))
+            sender = str(m.get("sender") or u)[:80]
+            recipient = str(m.get("recipient") or u)[:80]
+            subj = str(m.get("subject") or "")[:MAX_SUBJ]
+            body_text = str(m.get("body") or "")[:MAX_BODY]
+            size = message_size(subj, body_text)
+            created = float(m.get("created") or time.time())
+            newid = q_ins("INSERT INTO messages(sender, recipient, subject, body, created, read, "
+                          "del_s, del_r, ext, delivered, attempts, last_err, size_bytes, failed, "
+                          "next_try_at, star_r, star_s, arch_r, arch_s, purge_r, purge_s, enc) "
+                          "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                          (sender, recipient, subj, body_text, created,
+                           int(m.get("read") or 0), int(m.get("del_s") or 0), int(m.get("del_r") or 0),
+                           0, 1, 0, "", size, 0, 0,
+                           int(m.get("star_r") or 0), int(m.get("star_s") or 0),
+                           int(m.get("arch_r") or 0), int(m.get("arch_s") or 0),
+                           0, 0, int(m.get("enc") or 0)))
+            imported += 1
+            att_total = 0
+            for name in z.namelist():
+                if not name.startswith(f"attachments/{oldid}_"):
+                    continue
+                data = z.read(name)
+                fname = os.path.basename(name[len(f"attachments/{oldid}_"):])[-100:] or "file.bin"
+                msgdir = os.path.join(ATTACH_DIR, str(newid))
+                os.makedirs(msgdir, exist_ok=True)
+                stored = secrets.token_hex(16) + ".bin"
+                with open(os.path.join(msgdir, stored), "wb") as fh:
+                    fh.write(data)
+                q_ins("INSERT INTO attachments(message_id, filename, stored_name, mime, "
+                      "size_bytes, sha256, created) VALUES(?,?,?,?,?,?,?)",
+                      (newid, fname, stored, "application/octet-stream", len(data),
+                       hashlib.sha256(data).hexdigest(), time.time()))
+                att_total += len(data)
+                att_count += 1
+            if att_total:
+                q("UPDATE messages SET size_bytes=size_bytes+? WHERE id=?", (att_total, newid))
+        for dr in drafts:
+            if not isinstance(dr, dict):
+                continue
+            q_ins("INSERT INTO drafts(owner, recipient, subject, body, created, updated) "
+                  "VALUES(?,?,?,?,?,?)",
+                  (u, str(dr.get("recipient") or "")[:120], str(dr.get("subject") or "")[:MAX_SUBJ],
+                   str(dr.get("body") or "")[:MAX_BODY],
+                   float(dr.get("created") or time.time()),
+                   float(dr.get("updated") or time.time())))
+        body = (f'<p class="muted">{html.escape(t("导入完成：{m} 封邮件，{a} 个附件，{d} 个草稿。").format(m=imported, a=att_count, d=len(drafts)))}</p>'
+                f'<p><a href="/inbox">{html.escape(t("返回收件箱"))}</a></p>')
+        return self.send(layout(t("导入结果"), body, u))
+
+    def page_export(self):
+        u = self.me()
+        if not u:
+            return self.see_other("/login")
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            rows = q("SELECT * FROM messages WHERE recipient=? OR sender=? ORDER BY id", (u, u))
+            items = []
+            for r in rows:
+                item = {k: r[k] for k in r.keys()}
+                items.append(item)
+                for a in q("SELECT * FROM attachments WHERE message_id=?", (r["id"],)):
+                    fp = os.path.join(ATTACH_DIR, str(r["id"]), os.path.basename(a["stored_name"]))
+                    if os.path.exists(fp):
+                        z.write(fp, f"attachments/{r['id']}_{a['filename']}")
+            z.writestr("messages.json", json.dumps(items, ensure_ascii=False, indent=2, default=str))
+            drafts = q("SELECT * FROM drafts WHERE owner=?", (u,))
+            z.writestr("drafts.json", json.dumps([{k: d[k] for k in d.keys()} for d in drafts],
+                                                   ensure_ascii=False, indent=2, default=str))
+            z.writestr("profile.json", json.dumps({
+                "name": u, "address": address(u), "onion": onion_host(),
+                "exported": time.strftime("%Y-%m-%d %H:%M:%S"),
+            }, ensure_ascii=False, indent=2))
+        return self.send_download(buf.getvalue(), f"onionpost-{u}.zip", "application/zip")
+
+    def page_search(self, qtext="", page=0):
+        u = self.me()
+        if not u:
+            return self.see_other("/login")
+        qtext = (qtext or "").strip()
+        page = max(0, page)
+        per = 30
+        form = ('<form method="get" action="/search">'
+                f'<input type="text" name="q" value="{html.escape(qtext)}" placeholder="{html.escape(t("搜索主题、发件人或正文"))}">'
+                f'<button type="submit">{html.escape(t("搜索"))}</button></form>')
+        items = ""
+        if qtext:
+            like = f"%{qtext}%"
+            where = ("WHERE ((recipient=? AND del_r=0 AND arch_r=0) "
+                     "OR (sender=? AND del_s=0)) "
+                     "AND (subject LIKE ? OR sender LIKE ? OR recipient LIKE ? "
+                     "OR body LIKE ?)")
+            args = (u, u, like, like, like, like)
+            rows = q("SELECT id, sender, recipient, subject, created FROM messages "
+                     + where + " ORDER BY created DESC LIMIT ? OFFSET ?",
+                     args + (per + 1, page * per))
+            more = len(rows) > per
+            rows = rows[:per]
+            total = q("SELECT COUNT(*) n FROM messages " + where, args,
+                      one=True)["n"]
+            items = "".join(
+                f'<li><a href="/msg/{r["id"]}">{html.escape(r["subject"] or t("(无主题)"))}</a>'
+                f'<div class="muted">{html.escape(disp(r["sender"]))} \u2192 '
+                f'{html.escape(disp(r["recipient"]))} \u00b7 {ago(r["created"])}</div></li>'
+                for r in rows) or ("<li class='muted'>" + html.escape(t("没有匹配的邮件")) + "</li>")
+            e = urllib.parse.quote(qtext)
+            count = f'<p class="muted">{html.escape(t("共 {n} 封匹配 · 每页 {per} 封").format(n=total, per=per))}</p>'
+            nav = ""
+            if page > 0:
+                nav += (f'<a href="/search?q={e}">{html.escape(t("上一页"))}</a> ' if page == 1
+                        else f'<a href="/search?q={e}&amp;p={page - 1}">{html.escape(t("上一页"))}</a> ')
+            if more:
+                nav += f'<a href="/search?q={e}&amp;p={page + 1}">{html.escape(t("下一页"))}</a>'
+            if nav:
+                nav = f'<p class="muted">{nav}</p>'
+        body = form + ((count + f'<ul class="msg">{items}</ul>' + nav)
+                       if qtext else '')
+        return self.send(layout(t("搜索"), body, u))
+
+    def page_archive(self, page=0):
+        u = self.me()
+        if not u:
+            return self.see_other("/login")
+        page = max(0, page)
+        per = 30
+        where = ("WHERE (recipient=? AND del_r=0 AND arch_r=1) "
+                 "OR (sender=? AND del_s=0 AND arch_s=1)")
+        rows = q("SELECT id, sender, recipient, subject, created FROM messages "
+                 + where + " ORDER BY created DESC LIMIT ? OFFSET ?",
+                 (u, u, per + 1, page * per))
+        more = len(rows) > per
+        rows = rows[:per]
+        total = q("SELECT COUNT(*) n FROM messages " + where, (u, u), one=True)["n"]
+        back = f"/archive/{page}" if page else "/archive"
+        items = "".join(
+            f'<li class="swipe"><div class="row">'
+            f'<a href="/msg/{r["id"]}">{html.escape(r["subject"] or t("(无主题)"))}</a>'
+            f'<div class="muted">{html.escape(disp(r["sender"]))} \u2192 '
+            f'{html.escape(disp(r["recipient"]))} \u00b7 {ago(r["created"])}</div></div>'
+            + self.swipe_acts(u, r["id"], back,
+                              [("/archive", t("取消归档"), "act"),
+                               ("/delete", t("删除"), "act del")]) + '</li>'
+            for r in rows) or ("<li class='muted'>" + html.escape(t("没有归档邮件")) + "</li>")
+        nav = ""
+        if page > 0:
+            nav += (f'<a href="/archive">{html.escape(t("上一页"))}</a> ' if page == 1
+                    else f'<a href="/archive/{page - 1}">{html.escape(t("上一页"))}</a> ')
+        if more:
+            nav += f'<a href="/archive/{page + 1}">{html.escape(t("下一页"))}</a>'
+        clear = ('' if not total else
+                 '<form method="post" action="/archive_clear" class="bulk" '
+                 "onsubmit=\"return confirm('" + html.escape(t("全部取消归档？邮件会回到收件箱"), quote=True).replace("'", "\\'") + "')\">"
+                 f'<input type="hidden" name="c" value="{csrf_for(u)}">'
+                 f'<button class="ghost" type="submit">{html.escape(t("全部取消归档"))}</button></form>')
+        body = (f'<p class="muted">{html.escape(t("共 {n} 封归档邮件 · 列表可向左滑：取消归档 / 删除").format(n=total))}</p>' + clear +
+                f'<ul class="msg">{items}</ul>'
+                + (f'<p class="muted">{nav}</p>' if nav else ''))
+        return self.send(layout(t("归档"), body, u))
+
+    def page_starred(self, page=0):
+        u = self.me()
+        if not u:
+            return self.see_other("/login")
+        per = 30
+        page = max(0, page)
+        rows = q("SELECT id, sender, recipient, subject, created FROM messages "
+                 "WHERE (recipient=? AND del_r=0 AND star_r=1) "
+                 "OR (sender=? AND del_s=0 AND star_s=1) "
+                 "ORDER BY created DESC LIMIT ? OFFSET ?",
+                 (u, u, per + 1, page * per))
+        more = len(rows) > per
+        rows = rows[:per]
+        total = q("SELECT COUNT(*) n FROM messages "
+                  "WHERE (recipient=? AND del_r=0 AND star_r=1) "
+                  "OR (sender=? AND del_s=0 AND star_s=1)", (u, u), one=True)["n"]
+        back = f"/starred/{page}" if page else "/starred"
+        items = "".join(
+            f'<li class="swipe"><div class="row">'
+            f'<a href="/msg/{r["id"]}">{html.escape(r["subject"] or t("(无主题)"))}'
+            + px("star", "pxi pxi-in") + '</a>'
+            f'<div class="muted">{html.escape(disp(r["sender"]))} \u2192 '
+            f'{html.escape(disp(r["recipient"]))} \u00b7 {ago(r["created"])}</div></div>'
+            + self.swipe_acts(u, r["id"], back,
+                              [("/star", t("取消星标"), "act"),
+                               ("/delete", t("删除"), "act del")]) + '</li>'
+            for r in rows) or ("<li class='muted'>" + html.escape(t("没有加星标的邮件")) + "</li>")
+        nav = ""
+        if page > 0:
+            nav += (f'<a href="/starred">{html.escape(t("上一页"))}</a> ' if page == 1
+                    else f'<a href="/starred/{page - 1}">{html.escape(t("上一页"))}</a> ')
+        if more:
+            nav += f'<a href="/starred/{page + 1}">{html.escape(t("下一页"))}</a>'
+        clear = ('' if not total else
+                 '<form method="post" action="/star_clear" class="bulk" '
+                 "onsubmit=\"return confirm('" + html.escape(t("清空全部星标？"), quote=True).replace("'", "\\'") + "')\">"
+                 f'<input type="hidden" name="c" value="{csrf_for(u)}">'
+                 f'<button class="ghost" type="submit">{html.escape(t("清空星标"))}</button></form>')
+        body = (f'<p class="muted">{html.escape(t("共 {n} 封星标邮件 · 列表可向左滑：取消星标 / 删除").format(n=total))}</p>' + clear +
+                f'<ul class="msg">{items}</ul>'
+                + (f'<p class="muted">{nav}</p>' if nav else ''))
+        return self.send(layout(t("星标"), body, u))
+
+    def page_attach(self, raw_id):
+        u = self.me()
+        if not u:
+            return self.see_other("/login")
+        aid = int(re.sub(r"\D", "", raw_id) or 0)
+        a = q("SELECT * FROM attachments WHERE id=?", (aid,), one=True)
+        if not a:
+            return self.send(layout("404", "<p class='muted'>" + html.escape(t("附件不存在")) + "</p>", u), 404)
+        m = q("SELECT sender, recipient FROM messages WHERE id=?", (a["message_id"],), one=True)
+        if not m or u not in (m["sender"], m["recipient"]):
+            return self.send(layout("404", "<p class='muted'>" + html.escape(t("附件不存在")) + "</p>", u), 404)
+        fp = os.path.join(ATTACH_DIR, str(a["message_id"]), os.path.basename(a["stored_name"]))
+        try:
+            data = open(fp, "rb").read()
+        except OSError:
+            return self.send(layout("404", "<p class='muted'>" + html.escape(t("文件缺失")) + "</p>", u), 404)
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Content-Disposition",
+                         "attachment; filename*=UTF-8''" + urllib.parse.quote(a["filename"]))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def page_msg(self, raw_id):
+        u = self.me()
+        if not u:
+            return self.see_other("/login")
+        mid = int(re.sub(r"\D", "", raw_id) or 0)
+        row = q("SELECT * FROM messages WHERE id=?", (mid,), one=True)
+        if not row or u not in (row["recipient"], row["sender"]):
+            return self.send(layout("404", "<p class='muted'>" + html.escape(t("邮件不存在")) + "</p>", u), 404)
+        if (u == row["recipient"] and row["purge_r"]) or (u == row["sender"] and row["purge_s"]):
+            return self.send(layout("404", "<p class='muted'>" + html.escape(t("邮件不存在")) + "</p>", u), 404)
+        if u == row["recipient"] and not row["read"]:
+            q("UPDATE messages SET read=1 WHERE id=?", (mid,))
+        state = ""
+        if row["ext"]:
+            if row["delivered"]:
+                state = '<p class="muted">' + html.escape(t("状态：已投递到对方中继")) + '</p>'
+            elif row["failed"]:
+                state = (f'<p class="muted">{html.escape(t("状态：投递失败（{err}）").format(err=row["last_err"]))}'
+                         '<form method="post" action="/retry" style="display:inline">'
+                         f'<input type="hidden" name="id" value="{mid}">'
+                         f'<input type="hidden" name="c" value="{csrf_for(u)}">'
+                         f'<button class="ghost" type="submit">{html.escape(t("重试投递"))}</button></form></p>')
+            else:
+                last = t("，上次：{err}").format(err=row["last_err"]) if row["last_err"] else ''
+                state = (f'<p class="muted">{html.escape(t("状态：等待投递（尝试 {n} 次{last}）").format(n=row["attempts"], last=last))}</p>')
+        if row["fed_verified"]:
+            state = '<p class="muted">' + html.escape(
+                t("联邦验签通过：{origin}").format(origin=row["fed_origin"])) + '</p>' + state
+        elif row["ext"] == 0 and "@" in (row["sender"] or ""):
+            sdom = (row["sender"].rpartition("@")[2] or "").lower()
+            if sdom and sdom not in domains():
+                state = '<p class="muted">' + html.escape(t("外部来源（未验签）")) + '</p>' + state
+        atts = q("SELECT id, filename, size_bytes FROM attachments WHERE message_id=? ORDER BY id", (mid,))
+        att_html = ""
+        if atts:
+            att_html = '<p class="muted">' + html.escape(t("附件：")) + "　".join(
+                f'<a href="/att/{a["id"]}">{html.escape(a["filename"])} ({human_bytes(a["size_bytes"])})</a>'
+                for a in atts) + '</p>'
+        is_rcpt = (u == row["recipient"])
+        star_col, arch_col = ("star_r", "arch_r") if is_rcpt else ("star_s", "arch_s")
+        starred, archived = row[star_col], row[arch_col]
+        actions = ('<form method="post" action="/star" style="display:inline">'
+                   f'<input type="hidden" name="id" value="{mid}">'
+                   f'<input type="hidden" name="c" value="{csrf_for(u)}">'
+                   f'<button class="ghost" type="submit">{html.escape(t("取消星标") if starred else t("加星标"))}</button></form> '
+                   '<form method="post" action="/archive" style="display:inline">'
+                   f'<input type="hidden" name="id" value="{mid}">'
+                   f'<input type="hidden" name="c" value="{csrf_for(u)}">'
+                   f'<button class="ghost" type="submit">{html.escape(t("取消归档") if archived else t("归档"))}</button></form> ')
+        subj_html = ('<div class="subjrow"><h2 style="font-size:16px">%s</h2>'
+                     '<form method="post" action="/star" class="starf">'
+                     f'<input type="hidden" name="id" value="{mid}">'
+                     f'<input type="hidden" name="c" value="{csrf_for(u)}">'
+                     '<button class="ghost star%s" type="submit" aria-label="%s">%s</button>'
+                     '</form></div>'
+                     % (html.escape(row["subject"] or t("(无主题)")),
+                        " on" if starred else "",
+                        html.escape(t("取消星标") if starred else t("加星标")),
+                        px("star" if starred else "star_e")))
+        body = (f'<p class="muted">{html.escape(t("发件人 {s} → 收件人 {r} · {ago}").format(s=disp(row["sender"]), r=disp(row["recipient"]), ago=ago(row["created"])))}</p>' + state + subj_html +
+                f'<pre id="msg-body" data-enc="{row["enc"]}" data-user="{html.escape(u)}">'
+                f'{html.escape(row["body"])}</pre>' + att_html +
+                '<div class="msgacts">' + actions +
+                '<form method="post" action="/delete" style="display:inline">'
+                f'<input type="hidden" name="id" value="{mid}">'
+                f'<input type="hidden" name="c" value="{csrf_for(u)}">'
+                f'<button class="ghost" type="submit">{html.escape(t("删除"))}</button></form> '
+                f'<a href="/compose?re={mid}">{html.escape(t("回复"))}</a> '
+                f'<a href="/compose?fwd={mid}">{html.escape(t("转发"))}</a></div>')
+        bar = ('<div class="msgactions">'
+               f'<a href="/compose?re={mid}">{html.escape(t("回复"))}</a>'
+               f'<a href="/compose?fwd={mid}">{html.escape(t("转发"))}</a>'
+               '<form method="post" action="/archive">'
+               f'<input type="hidden" name="id" value="{mid}">'
+               f'<input type="hidden" name="c" value="{csrf_for(u)}">'
+               f'<button type="submit">{html.escape(t("取消归档") if archived else t("归档"))}</button></form>'
+               '<form method="post" action="/delete">'
+               f'<input type="hidden" name="id" value="{mid}">'
+               f'<input type="hidden" name="c" value="{csrf_for(u)}">'
+               f'<button class="del" type="submit">{html.escape(t("删除"))}</button></form>'
+               '</div>')
+        script = ""
+        if row["enc"]:
+            L = json.dumps({"nokey": t("[PGP 加密邮件] 请先在 PGP 页面生成或导入私钥"),
+                            "pass": t("输入 PGP 私钥口令"),
+                            "fail": t("[PGP 解密失败] ")}, ensure_ascii=False)
+            script = ('<script src="/static/openpgp.min.js"></script><script>'
+                      '(async function(){const L=' + L + ';const el=document.getElementById("msg-body");if(!el)return;'
+                      'const priv=localStorage.getItem("pgp_priv_"+el.dataset.user);'
+                      'if(!priv){el.textContent=L.nokey;return;}'
+                      'try{let key=await openpgp.readPrivateKey({armoredKey:priv});'
+                      'if(key.isDecrypted&&!key.isDecrypted()){const p=prompt(L.pass);if(p===null)return;'
+                      'key=await openpgp.decryptKey({privateKey:key,passphrase:p});}'
+                      'const msg=await openpgp.readMessage({armoredMessage:el.textContent});'
+                      'const res=await openpgp.decrypt({message:msg,decryptionKeys:key,format:"utf8"});'
+                      'el.textContent=res.data;}catch(err){el.textContent=L.fail+err;}})();</script>')
+        return self.send(layout(t("邮件详情"), body + script + bar, u, bodycls="reading"))
+
+    # ---- POST ----
+    def do_POST(self):
+        route = urllib.parse.urlparse(self.path).path
+        self.req_lang()
+        if route in ("/federation/announce", "/fed/announce"):
+            return self.post_fed_announce()
+        d = self.form()
+        if route in ("/send", "/delete", "/retry", "/passwd", "/star", "/archive",
+                     "/star_clear", "/archive_clear", "/trash_clear",
+                     "/admin/quota",
+                     "/delete_draft", "/restore", "/purge", "/recovery",
+                     "/oneshot", "/peers", "/pgp", "/import"):
+            u = self.me()
+            if not u:
+                return self.see_other("/login")
+            if not hmac.compare_digest(self.val(d, "c"), csrf_for(u)):
+                return self.send(layout("403", "<p class='muted'>" + html.escape(t("CSRF 校验失败，请刷新页面后重试")) + "</p>", u), 403)
+        if route == "/login":
+            return self.post_login(d)
+        if route == "/register":
+            return self.post_register(d)
+        if route == "/send":
+            return self.post_send(d)
+        if route == "/delete":
+            return self.post_delete(d)
+        if route == "/retry":
+            u = self.me()
+            if not u:
+                return self.see_other("/login")
+            mid = int(re.sub(r"\D", "", self.val(d, "id")) or 0)
+            q("UPDATE messages SET attempts=0, last_err='', failed=0, next_try_at=0 "
+              "WHERE id=? AND sender=? AND ext=1", (mid, u))
+            return self.see_other(f"/msg/{mid}")
+        if route == "/star":
+            u = self.me()
+            if not u:
+                return self.see_other("/login")
+            mid = int(re.sub(r"\D", "", self.val(d, "id")) or 0)
+            row = q("SELECT sender, recipient FROM messages WHERE id=?", (mid,), one=True)
+            if row and u in (row["sender"], row["recipient"]):
+                col = "star_r" if u == row["recipient"] else "star_s"
+                q(f"UPDATE messages SET {col}=1-{col} WHERE id=?", (mid,))
+            back = self.val(d, "next")
+            return self.see_other(back if self._valid_back(back) else f"/msg/{mid}")
+        if route == "/archive":
+            u = self.me()
+            if not u:
+                return self.see_other("/login")
+            mid = int(re.sub(r"\D", "", self.val(d, "id")) or 0)
+            row = q("SELECT sender, recipient FROM messages WHERE id=?", (mid,), one=True)
+            if row and u in (row["sender"], row["recipient"]):
+                col = "arch_r" if u == row["recipient"] else "arch_s"
+                q(f"UPDATE messages SET {col}=1-{col} WHERE id=?", (mid,))
+            back = self.val(d, "next")
+            return self.see_other(back if self._valid_back(back) else f"/msg/{mid}")
+        if route == "/admin/quota":
+            u = self.me()
+            if not u:
+                return self.see_other("/login")
+            if u.lower() not in admins():
+                return self.send(layout("403", "<p class='muted'>" + html.escape(t("无权操作")) + "</p>", u), 403)
+            name = self.val(d, "un").strip().lower()
+            size = parse_size(self.val(d, "size"))
+            if not name or size <= 0:
+                return self.page_admin(t("配额格式不对，示例：200MB / 1GB / 1024"))
+            if not q("SELECT 1 x FROM users WHERE name=?", (name,), one=True):
+                return self.page_admin(t("用户不存在"))
+            q("UPDATE users SET quota_bytes=? WHERE name=?", (size, name))
+            return self.page_admin()
+        if route == "/star_clear":
+            u = self.me()
+            if not u:
+                return self.see_other("/login")
+            q("UPDATE messages SET star_r=0 WHERE recipient=? AND star_r=1", (u,))
+            q("UPDATE messages SET star_s=0 WHERE sender=? AND star_s=1", (u,))
+            return self.see_other("/starred")
+        if route == "/archive_clear":
+            u = self.me()
+            if not u:
+                return self.see_other("/login")
+            q("UPDATE messages SET arch_r=0 WHERE recipient=? AND arch_r=1 "
+              "AND del_r=0", (u,))
+            q("UPDATE messages SET arch_s=0 WHERE sender=? AND arch_s=1 "
+              "AND del_s=0", (u,))
+            return self.see_other("/archive")
+        if route == "/delete_draft":
+            u = self.me()
+            if not u:
+                return self.see_other("/login")
+            did = int(re.sub(r"\D", "", self.val(d, "id")) or 0)
+            q("DELETE FROM drafts WHERE id=? AND owner=?", (did, u))
+            return self.see_other("/drafts")
+        if route == "/restore":
+            u = self.me()
+            if not u:
+                return self.see_other("/login")
+            mid = int(re.sub(r"\D", "", self.val(d, "id")) or 0)
+            row = q("SELECT sender, recipient FROM messages WHERE id=?", (mid,), one=True)
+            if row and u == row["recipient"]:
+                q("UPDATE messages SET del_r=0 WHERE id=?", (mid,))
+            elif row and u == row["sender"]:
+                q("UPDATE messages SET del_s=0 WHERE id=?", (mid,))
+            return self.see_other(self.back_to(d))
+        if route == "/purge":
+            u = self.me()
+            if not u:
+                return self.see_other("/login")
+            mid = int(re.sub(r"\D", "", self.val(d, "id")) or 0)
+            self.purge_msg(u, mid)
+            return self.see_other("/trash")
+        if route == "/trash_clear":
+            u = self.me()
+            if not u:
+                return self.see_other("/login")
+            ids = [r["id"] for r in q(
+                "SELECT id FROM messages WHERE (recipient=? AND del_r=1 AND purge_r=0) "
+                "OR (sender=? AND del_s=1 AND purge_s=0)", (u, u))]
+            for mid in ids:
+                self.purge_msg(u, mid)
+            return self.see_other("/trash")
+        if route == "/pgp":
+            return self.post_pgp(d)
+        if route == "/import":
+            return self.post_import(d)
+        if route == "/oneshot":
+            return self.post_oneshot(d)
+        if route == "/peers":
+            return self.post_peers(d)
+        if route == "/recovery":
+            u = self.me()
+            if not u:
+                return self.see_other("/login")
+            codes = gen_recovery_codes()
+            save_recovery_codes(u, codes)
+            body = ('<p class="muted">' + html.escape(t("请离线保存以下 8 个恢复码，它们不会再次显示。每个恢复码只能使用一次；生成新码会作废旧码。")) + '</p><ul class="msg">' +
+                    "".join(f'<li><code>{html.escape(c)}</code></li>' for c in codes) +
+                    f'</ul><p><a href="/inbox">{html.escape(t("返回邮箱"))}</a></p>')
+            return self.send(layout(t("恢复码"), body, u))
+        if route == "/reset":
+            name = self.val(d, "u").strip().lower()
+            code = self.val(d, "code")
+            new = self.val(d, "new")
+            if len(new) < 8:
+                return self.page_reset(t("新密码至少 8 位"))
+            if not name or not check_recovery_code(name, code):
+                time.sleep(0.4)
+                return self.page_reset(t("用户名或恢复码不正确"))
+            salt, h = hash_pw(new)
+            q("UPDATE users SET salt=?, hash=?, sess_ver=sess_ver+1 WHERE name=?", (salt, h, name))
+            print(f"[mail] 用户通过恢复码重置密码: {name}", flush=True)
+            return self.page_login(t("密码已重置，请用新密码登录"), name)
+        if route == "/passwd":
+            return self.post_passwd(d)
+        return self.send(layout("404", "<p class='muted'>" + html.escape(t("未找到")) + "</p>"), 404)
+
+    def post_login(self, d):
+        name = self.val(d, "u").strip().lower()
+        pw = self.val(d, "p")
+        now = time.time()
+        fails = [t for t in LOGIN_FAILS.get(name, []) if now - t < LOGIN_WINDOW]
+        LOGIN_FAILS[name] = fails
+        if len(fails) >= LOGIN_MAX_FAILS:
+            return self.page_login(t("尝试太多次，请稍后再试"), name)
+        if check_pw(name, pw):
+            LOGIN_FAILS.pop(name, None)
+            return self.see_other("/inbox",
+                                  f"mail_session={make_session(name)}; Path=/; "
+                                  f"Max-Age={TTL}; HttpOnly; SameSite=Lax")
+        fails.append(now)
+        LOGIN_FAILS[name] = fails
+        time.sleep(0.4)
+        print(f"[mail] 登录失败 user={name!r}", flush=True)
+        return self.page_login(t("用户名或密码不对"), name)
+
+    def post_register(self, d):
+        name = self.val(d, "u").strip().lower()
+        pw = self.val(d, "p")
+        if not NAME_RE.match(name):
+            return self.page_register(t("用户名只能 3-20 位小写字母/数字/. _ -"), name)
+        if len(pw) < 8:
+            return self.page_register(t("密码至少 8 位"), name)
+        if not chal_ok(self.val(d, "a"), self.val(d, "k")):
+            return self.page_register(t("算术题答案不对"), name)
+        if q("SELECT 1 FROM users WHERE name=?", (name,), one=True):
+            return self.page_register(t("这个用户名已被占用"), name)
+        recent = q("SELECT COUNT(*) n FROM users WHERE created > ?",
+                   (time.time() - 3600,), one=True)["n"]
+        if recent >= REG_PER_HOUR:
+            return self.page_register(t("注册太频繁，请稍后再试"), name)
+        salt, h = hash_pw(pw)
+        q("INSERT INTO users(name, salt, hash, created) VALUES(?,?,?,?)",
+          (name, salt, h, time.time()))
+        codes = gen_recovery_codes()
+        save_recovery_codes(name, codes)
+        print(f"[mail] 新用户注册: {name}", flush=True)
+        body = ('<p class="muted">' + html.escape(t("账号已创建。请立即离线保存以下 8 个恢复码，它们不会再次显示；每个恢复码只能使用一次。")) + '</p><ul class="msg">' +
+                "".join(f'<li><code>{html.escape(c)}</code></li>' for c in codes) +
+                f'</ul><p><a href="/inbox">{html.escape(t("进入邮箱"))}</a></p>')
+        return self.send(layout(t("恢复码"), body, name),
+                         cookie=f"mail_session={make_session(name)}; Path=/; "
+                                f"Max-Age={TTL}; HttpOnly; SameSite=Lax")
+
+    def post_send(self, d):
+        u = self.me()
+        if not u:
+            return self.see_other("/login")
+        to_raw = self.val(d, "to").strip().lower()
+        to = strip_domain(to_raw)
+        subj = self.val(d, "s").strip()[:MAX_SUBJ]
+        body = self.val(d, "b")[:MAX_BODY]
+        ext = 0
+        if to is not None:
+            if not q("SELECT 1 FROM users WHERE name=?", (to,), one=True):
+                return self.page_compose(to_raw, subj, body, t("收件人不存在"))
+            target = to
+        else:
+            ext = 1
+            target = to_raw
+            dom = to_raw.rpartition("@")[2]
+            if not re.match(r"^[a-z0-9._-]+@[a-z0-9.-]+$", target):
+                return self.page_compose(to_raw, subj, body, t("地址格式不对"))
+            if not relay_for(dom):
+                return self.page_compose(
+                    to_raw, subj, body,
+                    t("无法投递：{dom} 不在中继表里。只能发本站 @{domain}，或 relays.json 里登记过的洋葱邮箱").format(dom=dom, domain=DOMAIN))
+        if self.val(d, "act") == "draft":
+            return self.post_save_draft(d, to_raw, subj, body)
+        if not to_raw:
+            return self.page_compose(to_raw, subj, body, t("收件人不能为空"))
+        if len(body.strip()) == 0 and not subj:
+            return self.page_compose(to_raw, subj, body, t("主题和正文不能都为空"))
+        sent = q("SELECT COUNT(*) n FROM messages WHERE sender=? AND created > ?",
+                 (u, time.time() - 86400), one=True)["n"]
+        if sent >= DAILY_SEND:
+            return self.page_compose(to_raw, subj, body, t("今天的发送数量到上限了"))
+        files = []
+        for _field, fname, mime, payload in getattr(self, "_files", []):
+            if not fname or not payload:
+                continue
+            fname = os.path.basename(fname.replace("\\", "/"))[-100:]
+            ext_ok = fname.rsplit(".", 1)[-1].lower() if "." in fname else ""
+            if ext_ok not in ALLOWED_EXT:
+                return self.page_compose(to_raw, subj, body, t("不允许的附件类型：{fname}").format(fname=fname))
+            if len(payload) > MAX_ATTACH_BYTES:
+                return self.page_compose(to_raw, subj, body, t("附件过大：{fname}（单个最大 10MB）").format(fname=fname))
+            files.append((fname, mime or "application/octet-stream", payload))
+        if len(files) > MAX_ATTACH_COUNT:
+            return self.page_compose(to_raw, subj, body, t("附件数量过多（最多 10 个）"))
+        size = message_size(subj, body) + sum(len(p) for _, _, p in files)
+        if user_usage(u) + size > user_quota(u):
+            return self.page_compose(to_raw, subj, body, t("你的空间不足，请清理邮件后再试"))
+        if to is not None and user_usage(to) + size > user_quota(to):
+            return self.page_compose(to_raw, subj, body, t("对方邮箱空间不足，发不进去"))
+        enc = 1 if self.val(d, "enc") == "1" else 0
+        msgid = f"<{secrets.token_hex(16)}@{onion_host() or DOMAIN}>" if ext else ""
+        mid = q_ins("INSERT INTO messages(sender, recipient, subject, body, created, ext, size_bytes, enc, msgid) "
+                    "VALUES(?,?,?,?,?,?,?,?,?)", (u, target, subj, body, time.time(), ext, size, enc, msgid))
+        if files:
+            try:
+                msgdir = os.path.join(ATTACH_DIR, str(mid))
+                os.makedirs(msgdir, exist_ok=True)
+                for fname, mime, payload in files:
+                    stored = secrets.token_hex(16) + ".bin"
+                    with open(os.path.join(msgdir, stored), "wb") as fh:
+                        fh.write(payload)
+                    q("INSERT INTO attachments(message_id, filename, stored_name, mime, "
+                      "size_bytes, sha256, created) VALUES(?,?,?,?,?,?,?)",
+                      (mid, fname, stored, mime, len(payload),
+                       hashlib.sha256(payload).hexdigest(), time.time()))
+            except Exception as e:
+                remove_attachments(mid)
+                q("DELETE FROM messages WHERE id=?", (mid,))
+                print(f"[mail] 附件保存失败: {e}", flush=True)
+                return self.page_compose(to_raw, subj, body, t("保存附件失败，请重试"))
+        did = int(re.sub(r"\D", "", self.val(d, "did")) or 0)
+        if did:
+            q("DELETE FROM drafts WHERE id=? AND owner=?", (did, u))
+        return self.see_other("/sent")
+
+    def post_save_draft(self, d, to_raw="", subj="", body=""):
+        u = self.me()
+        if not u:
+            return self.see_other("/login")
+        did = int(re.sub(r"\D", "", self.val(d, "did")) or 0)
+        now = time.time()
+        if did:
+            row = q("SELECT owner FROM drafts WHERE id=?", (did,), one=True)
+            if row and row["owner"] == u:
+                q("UPDATE drafts SET recipient=?, subject=?, body=?, updated=? WHERE id=?",
+                  (to_raw[:120], subj, body, now, did))
+                return self.see_other("/drafts")
+        q_ins("INSERT INTO drafts(owner, recipient, subject, body, created, updated) "
+              "VALUES(?,?,?,?,?,?)", (u, to_raw[:120], subj, body, now, now))
+        return self.see_other("/drafts")
+
+    def post_delete(self, d):
+        u = self.me()
+        if not u:
+            return self.see_other("/login")
+        mid = int(re.sub(r"\D", "", self.val(d, "id")) or 0)
+        row = q("SELECT * FROM messages WHERE id=?", (mid,), one=True)
+        if row:
+            if u == row["recipient"]:
+                q("UPDATE messages SET del_r=1 WHERE id=?", (mid,))
+            elif u == row["sender"]:
+                q("UPDATE messages SET del_s=1 WHERE id=?", (mid,))
+        return self.see_other(self.back_to(d))
+
+    def post_passwd(self, d):
+        u = self.me()
+        if not u:
+            return self.see_other("/login")
+        old, new = self.val(d, "old"), self.val(d, "new")
+        if not check_pw(u, old):
+            time.sleep(0.4)
+            return self.page_passwd(t("当前密码不对"))
+        if len(new) < 8:
+            return self.page_passwd(t("新密码至少 8 位"))
+        salt, h = hash_pw(new)
+        q("UPDATE users SET salt=?, hash=?, sess_ver=sess_ver+1 WHERE name=?", (salt, h, u))
+        return self.see_other("/inbox",
+                              f"mail_session={make_session(u)}; Path=/; "
+                              f"Max-Age={TTL}; HttpOnly; SameSite=Lax")
+
+
+if __name__ == "__main__":
+    if "--announce" in sys.argv[1:]:
+        init_db()
+        fed_ensure_key()
+        try:
+            seed, data = fed_announce_once(timeout=max(FED_DISCOVERY_TIMEOUT, 30))
+            print(json.dumps({"ok": True, "seed": seed, "result": data}, ensure_ascii=False))
+            sys.exit(0)
+        except Exception as e:
+            print(json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False))
+            sys.exit(1)
+    if "--sync-peers" in sys.argv[1:]:
+        init_db()
+        added = fed_seed_sync_once(timeout=max(FED_DISCOVERY_TIMEOUT, 30))
+        print(json.dumps({"ok": True, "added": added}, ensure_ascii=False))
+        sys.exit(0)
+    domain_lock_check()
+    init_db()
+    os.chmod(DB, 0o600)
+    fed_ensure_key()
+    start_smtp()
+    import mailproto
+    mailproto.start(q=q, check_pw=check_pw, address=address, domain=DOMAIN,
+                    pop3_port=int(os.environ.get("MAIL_POP3_PORT", "1110")),
+                    imap_port=int(os.environ.get("MAIL_IMAP_PORT", "1143")))
+    threading.Thread(target=worker, daemon=True).start()
+    print(f"[mail] 监听 {HOST}:{PORT}", flush=True)
+    ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

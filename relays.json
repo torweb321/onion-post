@@ -1,0 +1,39 @@
+{
+  "_说明": "外部洋葱邮箱域名 -> 它的 SMTP 服务器 (onion:port)。发给这里登记的域名会走 Tor 投递。",
+  "mail2tor.email": {
+    "host": "xc7tgk2c5onxni2wsy76jslfsitxjbbptejnqhw6gy2ft7khpevhc7ad.onion",
+    "port": 25
+  },
+  "mail2tor.com": {
+    "host": "xc7tgk2c5onxni2wsy76jslfsitxjbbptejnqhw6gy2ft7khpevhc7ad.onion",
+    "port": 25
+  },
+  "mail2tor.onion": {
+    "host": "mail2torjgmxgexntbrmhvgluavhj7ouul5yar6ylbvjkxwqf6ixkwyd.onion",
+    "port": 25
+  },
+  "torbox36ijlcevujx7mjb4oiusvwgvmue7jfn2cvutwa6kl6to3uyqad.onion": {
+    "host": "torbox36ijlcevujx7mjb4oiusvwgvmue7jfn2cvutwa6kl6to3uyqad.onion",
+    "port": 25
+  },
+  "torbox3uiot6wchz.onion": {
+    "host": "torbox36ijlcevujx7mjb4oiusvwgvmue7jfn2cvutwa6kl6to3uyqad.onion",
+    "port": 25
+  },
+  "secretmail.onion": {
+    "host": "2nxpboa3ya52j5au4gxwkdt4nxoh5g4y4f3tuqedlza46y35jmv6doid.onion",
+    "port": 25
+  },
+  "onionmail.org": {
+    "host": "vzoc4aylgsqwexe6okjbz2ix5atgdv5xyibnkcekmtg4u23syz6a7rid.onion",
+    "port": 25
+  },
+  "onionmail.info": {
+    "host": "vzoc4aylgsqwexe6okjbz2ix5atgdv5xyibnkcekmtg4u23syz6a7rid.onion",
+    "port": 25
+  },
+  "cock.li": {
+    "host": "mail.cock.li",
+    "port": 25
+  }
+}

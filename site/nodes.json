@@ -3,7 +3,7 @@
   "version": 1,
   "kind": "directory",
   "seed": "hjgpdipiedartwqgrzjnwluwieyrvdioaimvds7fdnigajjvw2xy4cid.onion",
-  "updated": 1798837262.5908432,
+  "updated": 1798837803.7026908,
   "nodes": [
     {
       "name": "onionpost",
@@ -13,7 +13,7 @@
       "fed_key": "WBTb52WsdK8VWvMHqxg5R3hqHjOjW+XVDQq0sG7c/YU=",
       "smtp_port": 25,
       "policy": "open",
-      "verified_at": 1798837262.5934224,
+      "verified_at": 1798837803.7051117,
       "status": "ok",
       "seed": true
     },
@@ -25,8 +25,8 @@
       "fed_key": "a/7R4onLo8b9OjIPUIqIDXnQqsFaQEZwYxdnRNzfXEk=",
       "smtp_port": 25,
       "policy": "open",
-      "verified_at": 1798808048.91845,
-      "status": "unreachable"
+      "verified_at": 1798837534.9099438,
+      "status": "ok"
     }
   ]
 }

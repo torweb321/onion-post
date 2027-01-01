@@ -209,6 +209,27 @@ html[data-lang="en"] .hero h1 {
 .btn.ghost:hover { border-color: var(--acc); color: var(--acc); transform: translateY(-1px); }
 .hero-note { margin: 18px 0 0; color: var(--dim); font-size: .78rem; letter-spacing: .02em; }
 
+/* Onion node auth buttons (hidden on clearnet/GitHub Pages, revealed by mail.py) */
+.onion-auth { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.onion-auth[hidden] { display: none !important; }
+.nav-auth a {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: .82rem;
+  text-decoration: none;
+  background: rgba(17, 26, 48, .55);
+  transition: border-color .18s ease, color .18s ease, background .18s ease;
+}
+.nav-auth .nav-login { color: var(--fg); }
+.nav-auth .nav-login:hover { border-color: var(--acc); color: var(--acc); }
+.nav-auth .nav-register { color: var(--acc-ink); background: var(--acc); border-color: var(--acc); font-weight: 650; }
+.nav-auth .nav-register:hover { background: #96f7ae; color: var(--acc-ink); }
+.hero-auth { display: flex; margin-top: 14px; }
+.hero-auth .btn { padding: 10px 16px; }
+
 /* Terminal */
 .terminal {
   background: #050810;
@@ -623,6 +644,8 @@ html[data-lang="en"] .hero h1 {
   .nav-links.open { display: flex; }
   .nav-links > a { padding: 11px 4px; border-bottom: 1px solid var(--line-soft); font-size: .92rem; }
   .nav-links .nav-github { margin-top: 8px; border: 1px solid var(--line); padding: 9px 10px; border-bottom: 1px solid var(--line); justify-content: center; }
+  .nav-links .nav-auth { display: flex; margin-top: 8px; gap: 8px; }
+  .nav-links .nav-auth a { flex: 1 1 0; justify-content: center; padding: 9px 10px; font-size: .9rem; }
   .lang-btn { align-self: flex-start; margin-top: 10px; padding: 8px 12px; }
   .hero { padding: 54px 0 14px; }
   .hero-grid { grid-template-columns: 1fr; gap: 34px; }
@@ -640,6 +663,8 @@ html[data-lang="en"] .hero h1 {
   .lede { font-size: .96rem; }
   .hero-cta { align-items: stretch; }
   .hero-cta .btn { flex: 1 1 100%; }
+  .hero-auth { display: flex; width: 100%; }
+  .hero-auth .btn { flex: 1 1 100%; }
   .feature-grid { grid-template-columns: 1fr; }
   .flow { grid-template-columns: 1fr; }
   .docs-grid { grid-template-columns: 1fr; }

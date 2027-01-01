@@ -9,7 +9,8 @@ A self-hosted anonymous mail system running over Tor Hidden Services: pure Pytho
 - **Main website (GitHub Pages)**: https://torweb321.github.io/onion-post/
 - **Onion mirror (phone seed node)**: http://hjgpdipiedartwqgrzjnwluwieyrvdioaimvds7fdnigajjvw2xy4cid.onion/site/
 - Also available from the PC node while it is online: http://lm4iefzms6bqr5kembc4s3yebick453m4eoo22k2qd4w2i7gu3edprqd.onion/site/
-- Any node running the current mail.py with the site/ directory serves the same static mirror at /site/; / remains the mailbox login and inbox entry point.
+- **Onion root landing page**: on an onion node, unauthenticated visitors to `/` see the official website landing page with Login/Register buttons linking to `/login` and `/register`; logged-in users still go to `/inbox`.
+- Any node running the current mail.py with the site/ directory serves the same static mirror at `/site/`; localhost or non-onion Host requests to `/` still redirect to the login page.
 
 
 ## Features

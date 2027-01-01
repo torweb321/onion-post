@@ -126,6 +126,7 @@ TR = {
     "星标 {n}": "Starred {n}",
     "登录": "Log in",
     "注册": "Register",
+    "官网": "Website",
     "已复制": "Copied",
     # 通用
     "未找到": "Not found",
@@ -2393,7 +2394,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.page_site(path[6:])
         u = self.me()
         if path == "/":
-            return self.see_other("/inbox" if u else "/login")
+            if u:
+                return self.see_other("/inbox")
+            host = (self.headers.get("Host") or "").split(":")[0].strip().lower().rstrip(".")
+            if host.endswith(".onion") and os.path.exists(os.path.join(SITE_DIR, "index.html")):
+                return self.page_site("")
+            return self.see_other("/login")
         if path in ("/.well-known/onionpost.json", "/federation.json"):
             return self.page_federation_json()
         if path in ("/federation/nodes", "/federation/nodes.json", "/.well-known/onionpost-nodes.json"):
@@ -2501,7 +2507,8 @@ class Handler(BaseHTTPRequestHandler):
                 f'<input type="password" name="p" placeholder="{html.escape(t("密码"))}" required>'
                 f'<button type="submit">{html.escape(t("登录"))}</button></form>'
                 f'<p class="muted">{html.escape(t("还没有账号？"))}<a href="/register">{html.escape(t("注册一个"))}</a> · '
-                f'<a href="/reset">{html.escape(t("用恢复码重置密码"))}</a></p>')
+                f'<a href="/reset">{html.escape(t("用恢复码重置密码"))}</a> · '
+                f'<a href="/site/">{html.escape(t("官网"))}</a></p>')
         if error:
             body = f'<p style="color:#ff8080">{html.escape(error)}</p>' + body
         return self.send(layout(t("登录"), body))
@@ -3092,6 +3099,8 @@ class Handler(BaseHTTPRequestHandler):
                 data = fh.read()
         except OSError:
             return self.send(layout("404", "<p class='muted'>" + t("未找到") + "</p>"), 404)
+        if rel == "index.html":
+            data = data.replace(b" data-onion-auth hidden", b" data-onion-auth")
         ctypes = {"index.html": "text/html; charset=utf-8",
                   "styles.css": "text/css; charset=utf-8",
                   "app.js": "application/javascript; charset=utf-8",

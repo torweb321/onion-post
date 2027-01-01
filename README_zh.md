@@ -129,9 +129,20 @@ Bridge 127.0.0.1:9001 <网桥指纹，可选>
 
 联邦策略单独存放在 `fed/policy.json`：`{"policy": "open"}` 或 `{"policy": "allowlist"}`。
 
-## 联邦与种子目录
+## 联邦协议 v1（OnionPost Federation）
 
-- 完整协议规范：[docs/FEDERATION.md](docs/FEDERATION.md)
+Onion Post 节点通过 Tor 使用 SMTP 加上轻量级签名与发现层进行联邦。完整规范：**[docs/FEDERATION_zh.md](docs/FEDERATION_zh.md)**（中文） · [English](docs/FEDERATION.md)。
+
+- **传输层**：隐藏服务 25 端口上的 SMTP over Tor；不做开放中继；出站经本机 Tor SOCKS5。
+- **节点身份**：每个节点生成 Ed25519 密钥 `fed/key.json`，`key_id = sha256(pub)[:16]`。
+- **发现文档**：`GET /.well-known/onionpost.json` 公布 `domain`、`name`、`onion`、`smtp_port`、`key_id`、`fed_key`、`policy`（`open` / `allowlist`）。
+- **签名邮件**：出站邮件携带 `X-OnionPost-Origin` 与 `X-OnionPost-Sig: v1; key=<key_id>; bh=<正文 sha256>; sig=<base64 Ed25519>`；规范化签名内容以 `onionpost-fed-v1` 开头，包含 origin/from/to/subject/date/message-id/body-sha256；`X-OnionPost-Enc: 1` 标记 OpenPGP 密文正文。
+- **入站校验**：验签与发件域校验、`allowlist` 策略、按来源节点每小时限速、`(收件人, Message-ID)` 幂等去重、永久失败后 DSN 退信。
+- **PGP 公钥查询**：`GET /fed/pgp-key/<用户名>` 供其他节点经 Tor 获取用户 OpenPGP 公钥；私钥始终留在浏览器。
+- **种子目录**：`POST /federation/announce` + `GET /federation/nodes`；节点自动上报、自动同步已校验节点；目录镜像为 [`nodes.json`](nodes.json)。
+
+### 种子目录接口
+
 - 每个节点自动生成 Ed25519 联邦密钥 `fed/key.json`，并暴露发现文档 `/.well-known/onionpost.json`。
 - 本站地址：`用户名@短后缀`；跨节点地址：`用户名@对方洋葱地址.onion`（发现文档 `domain` 为短后缀）。
 - 第一个公共种子目录节点：`hjgpdipiedartwqgrzjnwluwieyrvdioaimvds7fdnigajjvw2xy4cid.onion`
@@ -194,7 +205,8 @@ curl -s http://127.0.0.1:8100/_health
 ├── fedcrypto.py         # 纯 Python Ed25519（RFC 8032）
 ├── admin_cli.py         # 管理命令行（配额、队列、重试、自动清理）
 ├── static/              # 前端样式/脚本与内置 OpenPGP.js
-├── docs/FEDERATION.md   # 联邦协议 v1 规范
+├── docs/FEDERATION.md   # 联邦协议 v1 规范（英文）
+├── docs/FEDERATION_zh.md# 联邦协议 v1 规范（中文）
 ├── install-termux.sh    # 旧手机/Termux 一键安装脚本
 ├── sync-directory.sh    # 同步种子目录到 nodes.json（可 --push）
 ├── nodes.json           # 公共节点目录公开镜像

@@ -129,9 +129,20 @@ Bridge 127.0.0.1:9001 <bridge fingerprint, optional>
 
 Federation policy is stored separately in `fed/policy.json`: `{"policy": "open"}` or `{"policy": "allowlist"}`.
 
-## Federation and seed directory
+## Federation Protocol v1
 
-- Full specification: [docs/FEDERATION.md](docs/FEDERATION.md) (Chinese)
+Onion Post nodes federate over Tor using SMTP plus a lightweight signing and discovery layer. Full specification: **[docs/FEDERATION.md](docs/FEDERATION.md)** (English) · [简体中文](docs/FEDERATION_zh.md).
+
+- **Transport**: SMTP over Tor hidden service port 25; no open relay; outbound via local Tor SOCKS5.
+- **Node identity**: each node generates an Ed25519 key (`fed/key.json`), with `key_id = sha256(pub)[:16]`.
+- **Discovery document**: `GET /.well-known/onionpost.json` publishes `domain`, `name`, `onion`, `smtp_port`, `key_id`, `fed_key`, `policy` (`open` / `allowlist`).
+- **Signed mail**: outbound mail carries `X-OnionPost-Origin` and `X-OnionPost-Sig: v1; key=<key_id>; bh=<body sha256>; sig=<base64 Ed25519>`; the signed canonical text is prefixed with `onionpost-fed-v1` and includes origin/from/to/subject/date/message-id/body-sha256. `X-OnionPost-Enc: 1` marks OpenPGP-encrypted bodies.
+- **Inbound checks**: signature and from-domain verification, `allowlist` policy, per-origin hourly rate limit, `(recipient, Message-ID)` idempotent deduplication, DSN bounce after permanent failure.
+- **PGP key lookup**: `GET /fed/pgp-key/<user>` lets peers fetch a user's OpenPGP public key over Tor; private keys never leave the browser.
+- **Seed directory**: `POST /federation/announce` + `GET /federation/nodes`; nodes auto-announce and auto-sync verified peers; directory is mirrored to [`nodes.json`](nodes.json).
+
+### Seed directory endpoints
+
 - Each node generates an Ed25519 federation key at `fed/key.json` and serves its discovery document at `/.well-known/onionpost.json`.
 - Local address: `user@suffix`; cross-node address: `user@<peer-onion>.onion` (the discovery document `domain` is the short suffix).
 - First public seed directory node: `hjgpdipiedartwqgrzjnwluwieyrvdioaimvds7fdnigajjvw2xy4cid.onion`
@@ -194,7 +205,8 @@ curl -s http://127.0.0.1:8100/_health
 ├── fedcrypto.py         # Pure-Python Ed25519 (RFC 8032)
 ├── admin_cli.py         # Admin CLI (quotas, queue, retry, autopurge)
 ├── static/              # Frontend CSS/JS and bundled OpenPGP.js
-├── docs/FEDERATION.md   # Federation Protocol v1 specification
+├── docs/FEDERATION.md   # Federation Protocol v1 specification (English)
+├── docs/FEDERATION_zh.md# Federation Protocol v1 specification (中文)
 ├── install-termux.sh    # One-click installer for old phones / Termux
 ├── sync-directory.sh    # Sync seed directory to nodes.json (optional --push)
 ├── nodes.json           # Public mirror of the node directory

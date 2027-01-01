@@ -1,28 +1,30 @@
 # Onion Post Federation Protocol v1
 
-洋葱邮局联邦协议 v1：让多台 Onion Post 节点通过 Tor 互相收发邮件，并兼容传统洋葱邮局（mail2tor、torbox 等）。
+English | [简体中文](FEDERATION_zh.md)
 
-## 1. 传输层
+Onion Post Federation Protocol v1 lets multiple Onion Post nodes exchange mail over Tor while remaining compatible with legacy onion mail services (mail2tor, torbox, etc.).
 
-- 沿用 SMTP over Tor：每个节点在隐藏服务上暴露 25 端口（映射到本机 `MAIL_SMTP_PORT`，默认 2525）。
-- 节点只接收发给本站用户的邮件，不做开放中继；`RCPT TO` 查无此人回 `550`。
-- 出站通过本机 Tor SOCKS5（`TOR_SOCKS_HOST:TOR_SOCKS_PORT`，默认 `127.0.0.1:9050`）连接对方 SMTP。
-- 对传统洋葱邮局（在 `relays.json` 手工登记的域名）继续走普通 SMTP，不做签名校验，收信标记为"未验证外部来源"。
+## 1. Transport layer
 
-## 2. 节点身份与发现
+- SMTP over Tor: every node exposes port 25 on its hidden service (mapped to local `MAIL_SMTP_PORT`, default `2525`).
+- Nodes only accept mail for local users and never act as an open relay; `RCPT TO` for an unknown local user returns `550`.
+- Outbound delivery connects to the peer SMTP via the local Tor SOCKS5 proxy (`TOR_SOCKS_HOST:TOR_SOCKS_PORT`, default `127.0.0.1:9050`).
+- Legacy onion mail services (domains manually listed in `relays.json`) continue over plain SMTP without signature verification; received mail is marked as unverified external origin.
 
-### 2.1 节点密钥
+## 2. Node identity and discovery
 
-- 每个节点首次启动时生成独立的 Ed25519 联邦密钥，保存在 `fed/key.json`（权限 600）：
-  - `seed`：32 字节私钥种子的 base64
-  - `pub`：32 字节公钥的 base64
-  - `key_id`：`sha256(pub)` 的前 16 个十六进制字符
-- 该密钥与隐藏服务密钥分离，轮换不影响 `.onion` 地址。
+### 2.1 Node key
 
-### 2.2 发现文档
+- Each node generates an independent Ed25519 federation key on first start, stored in `fed/key.json` (mode 600):
+  - `seed`: base64 of the 32-byte private key seed
+  - `pub`: base64 of the 32-byte public key
+  - `key_id`: first 16 hex characters of `sha256(pub)`
+- This key is separate from the hidden service key; rotating it does not affect the `.onion` address.
 
-- 节点在自身 Web 暴露：`http://<onion>/.well-known/onionpost.json`（同时兼容 `/federation.json` 和 `/directory.json`）。
-- 响应示例：
+### 2.2 Discovery document
+
+- Each node serves its discovery document from its own web service: `http://<onion>/.well-known/onionpost.json` (aliases: `/federation.json`, `/directory.json`).
+- Example response:
 
 ```json
 {
@@ -30,50 +32,50 @@
   "version": 1,
   "domain": "onionpost",
   "name": "onionpost",
-  "onion": "<56 字符 v3 onion>.onion",
+  "onion": "<56-char v3 onion>.onion",
   "smtp_port": 25,
   "key_id": "286f3dc989bad6db",
-  "fed_key": "<base64 Ed25519 公钥>",
+  "fed_key": "<base64 Ed25519 public key>",
   "policy": "open"
 }
 ```
 
-- `policy`：`open`（任何验签通过的联邦节点都可投递）或 `allowlist`（只接受已登记节点）。
-- 策略文件：`fed/policy.json`，内容 `{"policy": "open"}` 或 `{"policy": "allowlist"}`。
+- `policy`: `open` (any federated node with a valid signature may deliver) or `allowlist` (only registered nodes).
+- Policy file: `fed/policy.json`, containing `{"policy": "open"}` or `{"policy": "allowlist"}`.
 
-### 2.3 节点登记
+### 2.3 Peer registration
 
-- 在 `/peers` 页面填写节点名称、邮件域、洋葱主机名后，本节点通过 Tor 拉取对方发现文档并校验：
-  1. `protocol == "onionpost-federation"`；
-  2. 文档中的 `onion` 与填写的洋葱地址一致；
-  3. 文档中的 `domain` 与填写的邮件域一致；
-  4. `fed_key` 是合法 32 字节公钥，且 `key_id == sha256(pub)[:16]`。
-- 校验通过后写入 `peers.json`：`name/domain/onion/smtp_port/fed_key/key_id/policy/verified_at/status`，并自动作为投递路由（无需再手改 `relays.json`）。
-- 后台 worker 每 `FED_REFRESH_INTERVAL` 秒（默认 600）刷新一次已登记节点的发现文档，检测密钥轮换与离线状态。
+- On the `/peers` page, enter the peer's node name, mail domain and onion hostname. The local node fetches the peer discovery document over Tor and verifies:
+  1. `protocol == "onionpost-federation"`;
+  2. the document `onion` matches the entered onion address;
+  3. the document `domain` matches the entered mail domain;
+  4. `fed_key` is a valid 32-byte public key and `key_id == sha256(pub)[:16]`.
+- On success the peer is stored in `peers.json` as `name/domain/onion/smtp_port/fed_key/key_id/policy/verified_at/status` and automatically used as a delivery route (no need to edit `relays.json`).
+- A background worker refreshes registered peers' discovery documents every `FED_REFRESH_INTERVAL` seconds (default 600) to detect key rotation and offline status.
 
-### 2.4 用户 OpenPGP 公钥查询
+### 2.4 User OpenPGP public key lookup
 
-- 每个节点公开只读接口：`GET http://<onion>/fed/pgp-key/<用户名>`，返回 `{"user": "<用户名>", "pubkey": "<ASCII-armored 公钥>"}`；用户未发布公钥时回 `404 {"error":"no key"}`。
-- 写信页勾选“使用收件人 OpenPGP 公钥加密”时，浏览器把完整收件地址交给本节点 `GET /pgp/key/<收件地址>`（需登录）：
-  - 收件地址属于本站（`domain`、`domain.onion` 或本站洋葱地址）时，查询本机 `pgp_keys` 表；
-  - 属于已登记联邦节点时，本节点经 Tor 请求对方 `/fed/pgp-key/<用户名>`，结果在内存缓存 600 秒；对方节点未登记或不可达时分别返回 `unknown peer` / `peer unreachable`，前端提示对应原因。
-- 公钥由对方节点直接提供，传输走 Tor 隐藏服务；私钥始终只保存在用户浏览器 `localStorage` 中，不会上传或跨节点传输。
+- Every node exposes a public read-only endpoint: `GET http://<onion>/fed/pgp-key/<user>`, returning `{"user": "<user>", "pubkey": "<ASCII-armored public key>"}`; if the user has not published a key it returns `404 {"error":"no key"}`.
+- When "Encrypt with recipient's OpenPGP public key" is checked on the compose page, the browser sends the full recipient address to the local node `GET /pgp/key/<address>` (login required):
+  - if the address belongs to this node (`domain`, `domain.onion`, or this node's onion address), the local `pgp_keys` table is queried;
+  - if the address belongs to a registered federated peer, the local node requests `<user>` from the peer's `/fed/pgp-key/<user>` over Tor and caches the result in memory for 600 seconds; if the peer is unregistered or unreachable, `unknown peer` / `peer unreachable` is returned and the frontend shows the corresponding message.
+- Public keys are served directly by the recipient's node over its Tor hidden service; private keys always remain in the user's browser `localStorage` and are never uploaded or transferred across nodes.
 
-### 2.5 种子目录与自动登记
+### 2.5 Seed directory and automatic registration
 
-- 联邦的公共节点目录由“种子目录节点”提供；首个公共种子节点为手机节点 `hjgpdipiedartwqgrzjnwluwieyrvdioaimvds7fdnigajjvw2xy4cid.onion`。种子节点通过环境变量 `FED_DIRECTORY=1` 开启目录功能（普通节点默认关闭，相关接口返回 `404 {"error":"directory disabled"}`）。
-- 节点上报：`POST http://<seed>/federation/announce`，请求体为 JSON（字段与发现文档一致：`onion/domain/name/smtp_port/key_id/fed_key/policy`）。
-  - 种子节点收到后经 Tor 反向拉取该节点的 `/.well-known/onionpost.json`，校验洋葱地址、域名、`key_id`、`fed_key` 一致才写入目录，不信任上报方自报的公钥；
-  - 同一洋葱地址 60 秒内最多上报一次（超限 `429`）；目录上限默认 500 个节点（`FED_REGISTRY_MAX`，超限 `507`）；校验失败 `400 {"error":"verification failed: ..."}`；
-  - 成功返回 `200 {"ok": true, "node": {"name": ..., "domain": ..., "onion": ..., "key_id": ...}}`。
-- 目录查询：`GET http://<seed>/federation/nodes`（兼容 `/federation/nodes.json` 与 `/.well-known/onionpost-nodes.json`），返回：
+- The public node directory is provided by a "seed directory node"; the first public seed node is the phone node `hjgpdipiedartwqgrzjnwluwieyrvdioaimvds7fdnigajjvw2xy4cid.onion`. A seed node enables directory features with environment variable `FED_DIRECTORY=1` (disabled by default on ordinary nodes; related endpoints return `404 {"error":"directory disabled"}`).
+- Node announcement: `POST http://<seed>/federation/announce` with a JSON body (fields same as the discovery document: `onion/domain/name/smtp_port/key_id/fed_key/policy`).
+  - On receipt the seed fetches the announcing node's `/.well-known/onionpost.json` over Tor and verifies onion address, domain, `key_id` and `fed_key` match before storing it; self-reported keys are never trusted;
+  - At most one announcement per onion address per 60 seconds (excess returns `429`); default directory capacity is 500 nodes (`FED_REGISTRY_MAX`, excess returns `507`); verification failure returns `400 {"error":"verification failed: ..."}`;
+  - Success returns `200 {"ok": true, "node": {"name": ..., "domain": ..., "onion": ..., "key_id": ...}}`.
+- Directory query: `GET http://<seed>/federation/nodes` (aliases: `/federation/nodes.json`, `/.well-known/onionpost-nodes.json`), returning:
 
 ```json
 {
   "protocol": "onionpost-federation",
   "version": 1,
   "kind": "directory",
-  "seed": "<种子节点 onion>",
+  "seed": "<seed onion>",
   "updated": 1798768000.0,
   "nodes": [
     {"name": "onionpost", "domain": "onionpost", "onion": "<seed onion>",
@@ -82,106 +84,106 @@
   ]
 }
 ```
-- 客户端配置（写入 `config.env` 或环境变量）：
-  - `FED_SEED_NODES`：逗号分隔的种子节点洋葱地址；
-  - `FED_ANNOUNCE=1`：启动后自动向种子上报（未显式设置时，只要配置了 `FED_SEED_NODES` 就默认开启）；上报失败每 10 分钟重试，成功后每 `FED_ANNOUNCE_INTERVAL`（默认 86400 秒）续报一次；
-  - `FED_AUTO_PEERS=1`：定时从种子目录同步节点（默认关闭，安装脚本加入公共目录时自动开启）；每 `FED_SEED_SYNC_INTERVAL`（默认同 `FED_REFRESH_INTERVAL`）执行一次；
-  - 同步时逐个拉取对方发现文档复验后写入 `peers.json`，并标记 `"source": "seed"`；手工登记的节点保留不动；同一轮最多新增 50 个节点；
-  - 命令行：`python3 mail.py --announce` 立即上报一次并输出 JSON；`python3 mail.py --sync-peers` 立即同步一次目录。
-- 种子节点后台每 60 秒检查一次目录：对超过 `FED_REGISTRY_REFRESH`（默认 21600 秒）未复验的节点重新拉取发现文档，更新 `verified_at` / `status`；失联超过 30 天的节点自动清理。
+- Client configuration (`config.env` or environment variables):
+  - `FED_SEED_NODES`: comma-separated seed directory onion addresses;
+  - `FED_ANNOUNCE=1`: announce automatically after startup (enabled by default whenever `FED_SEED_NODES` is set); failed announcements retry every 10 minutes, and after success the node re-announces every `FED_ANNOUNCE_INTERVAL` (default 86400 seconds);
+  - `FED_AUTO_PEERS=1`: periodically sync nodes from the seed directory (off by default; enabled by the installer when joining the public directory); runs every `FED_SEED_SYNC_INTERVAL` (default same as `FED_REFRESH_INTERVAL`);
+  - During sync each node's discovery document is fetched and verified before being written to `peers.json` with `"source": "seed"`; manually registered peers are kept; at most 50 nodes are added per cycle;
+  - CLI: `python3 mail.py --announce` announces immediately and prints JSON; `python3 mail.py --sync-peers` syncs the directory immediately.
+- The seed node checks its directory every 60 seconds: nodes not re-verified for more than `FED_REGISTRY_REFRESH` (default 21600 seconds) are re-fetched and their `verified_at` / `status` updated; nodes unreachable for more than 30 days are removed automatically.
 
-### 2.6 目录镜像与 GitHub 同步
+### 2.6 Directory mirror and GitHub sync
 
-- 仓库根目录的 `nodes.json` 是种子目录的公开镜像，格式与 `GET /federation/nodes` 一致（只含节点公开元数据：显示名、域名、洋葱地址、`key_id`、`fed_key`、SMTP 端口、策略、校验时间、状态，不含任何用户、邮件或私钥信息）。
-- 同步脚本：`bash sync-directory.sh`（可选 `--out FILE`、`--push`）：
-  - 经本机 Tor SOCKS 拉取种子节点的 `/federation/nodes`，校验结构并规范化为 `nodes.json`；
-  - 加 `--push` 时在仓库内 `git add nodes.json`，有变化则自动提交并 `git push`；
-  - 可用环境变量 `SEED_ONION`、`TOR_SOCKS_HOST`、`TOR_SOCKS_PORT` 覆盖默认种子与 SOCKS 地址。
-- 节点从种子目录下架后，下次同步 `nodes.json` 会自动移除；GitHub 镜像仅用于公开展示、人工查看和备用引导源，节点同步仍以种子节点接口为准。
+- `nodes.json` in the repository root is a public mirror of the seed directory, using the same format as `GET /federation/nodes` (public node metadata only: display name, domain, onion address, `key_id`, `fed_key`, SMTP port, policy, verification time, status — no users, mail or private keys).
+- Sync script: `bash sync-directory.sh` (optional `--out FILE`, `--push`):
+  - fetches the seed node's `/federation/nodes` through the local Tor SOCKS proxy, validates the structure and normalizes it into `nodes.json`;
+  - with `--push`, runs `git add nodes.json` and, if changed, commits and pushes automatically;
+  - environment variables `SEED_ONION`, `TOR_SOCKS_HOST`, `TOR_SOCKS_PORT` override the default seed and SOCKS address.
+- When a node is removed from the seed directory, the next sync removes it from `nodes.json`; the GitHub mirror is for public display, manual inspection and as a fallback bootstrap source — live node sync still uses the seed node API.
 
-## 3. 邮件格式与签名
+## 3. Message format and signatures
 
-### 3.1 邮件头
+### 3.1 Message headers
 
-出站邮件在标准 RFC 5322 头之外附加：
+Outbound mail adds the following headers on top of standard RFC 5322 headers:
 
-- `Date`：RFC 2822 时间（取自消息创建时间，重试保持不变）
-- `Message-ID`：`<32 位十六进制随机@节点域名或洋葱地址>`（创建外发时生成并落库，重试保持不变）
-- `X-OnionPost-Origin: <发送节点 onion>`
-- `X-OnionPost-Sig: v1; key=<key_id>; bh=<正文 sha256>; sig=<base64 Ed25519 签名>`
-- `X-OnionPost-Enc: 1`：仅当正文是收件人 OpenPGP 公钥加密后的密文时附加，收件端据此标记该邮件为加密邮件并在阅读页提示用本地私钥解密；不参与签名计算，缺省视为未加密。
+- `Date`: RFC 2822 time (derived from message creation time; unchanged across retries)
+- `Message-ID`: `<32 random hex chars@node domain or onion address>` (generated and stored when the external message is created; unchanged across retries)
+- `X-OnionPost-Origin: <sending node onion>`
+- `X-OnionPost-Sig: v1; key=<key_id>; bh=<body sha256>; sig=<base64 Ed25519 signature>`
+- `X-OnionPost-Enc: 1`: attached only when the body is ciphertext encrypted with the recipient's OpenPGP public key; the receiving node marks the message as encrypted and prompts decryption with the local private key; not included in signature computation, defaults to unencrypted when absent.
 
-### 3.2 规范化签名内容
+### 3.2 Canonical signed content
 
-签名内容为 UTF-8 文本，按行拼接（`\n` 分隔）：
+The signed content is UTF-8 text, joined line by line with `\n`:
 
 ```
 onionpost-fed-v1
-origin:<origin onion 小写>
-from:<From 地址小写>
-to:<To 地址小写>
-subject:<Subject，连续空白折叠为单个空格>
-date:<Date，连续空白折叠为单个空格>
-message-id:<Message-ID，连续空白折叠为单个空格>
-body-sha256:<正文 sha256 十六进制>
+origin:<lowercase origin onion>
+from:<lowercase From address>
+to:<lowercase To address>
+subject:<Subject, consecutive whitespace collapsed to a single space>
+date:<Date, consecutive whitespace collapsed to a single space>
+message-id:<Message-ID, consecutive whitespace collapsed to a single space>
+body-sha256:<body sha256 hex>
 ```
 
-- 正文规范化：`\r\n` 与 `\r` 统一为 `\n`，并去掉末尾所有 `\n` 后再计算 sha256。
-- 签名算法：Ed25519（RFC 8032），`sig` 为 64 字节签名的 base64。
-- 实现：`fedcrypto.py`（纯 Python 标准库，无第三方依赖）。
+- Body normalization: `\r\n` and `\r` are converted to `\n`, all trailing `\n` are stripped, then sha256 is computed.
+- Signature algorithm: Ed25519 (RFC 8032); `sig` is base64 of the 64-byte signature.
+- Implementation: `fedcrypto.py` (pure Python standard library, no third-party dependencies).
 
-### 3.3 附件
+### 3.3 Attachments
 
-- 正文与附件使用标准 MIME `multipart/mixed` 传输。
-- 附件限制与站内一致：最多 10 个、单个 ≤10MB、扩展名白名单 `jpg/jpeg/png/gif/pdf/txt/zip/docx/xlsx`。
-- 入站不符合限制的邮件直接拒收（`550 5.7.1 attachment rejected` / `552 5.3.4 too many attachments`）。
+- Body and attachments are transported using standard MIME `multipart/mixed`.
+- Attachment limits match the web UI: at most 10 files, ≤10 MB each, extension allowlist `jpg/jpeg/png/gif/pdf/txt/zip/docx/xlsx`.
+- Inbound mail violating these limits is rejected (`550 5.7.1 attachment rejected` / `552 5.3.4 too many attachments`).
 
-## 4. 入站校验流程
+## 4. Inbound verification flow
 
-收到 `DATA` 后：
+After `DATA`:
 
-1. 若带 `X-OnionPost-Origin`（且连接未用本站账号 AUTH）：
-   - 校验 origin 是合法 56 字符 v3 `.onion`；
-   - 获取 origin 公钥：优先用 `peers.json` 缓存，否则实时拉取对方发现文档；
-   - 校验 `From` 地址域名属于该节点（`peer.domain`、`peer.domain + ".onion"` 或 `origin`）；
-   - 校验 `X-OnionPost-Sig` 的 `key` 等于对方 `key_id`、`bh` 等于正文哈希、Ed25519 签名有效；
-   - 任一步失败：`550 5.7.1 OnionPost federation signature invalid`，不落库；
-   - 若本节点策略为 `allowlist` 且 origin 未登记：`550 5.7.1 sender node not in allowlist`；
-   - 按来源节点限速（默认每节点每小时 60 封，`FED_RATE_PER_HOUR`），超限回 `451 4.7.1`。
-2. 若不带签名且未 AUTH：
-   - 如果 `MAIL FROM` 的域名是已登记联邦节点（或其洋葱地址）：`550 5.7.1 signature required for federation mail`；
-   - 否则视为传统外部邮局来源，接受但标记为未验签（`fed_verified=0`）。
-3. 幂等去重：同一收件人 + 同一 `Message-ID` 已存在时回 `250 OK duplicate ignored`，不重复落库。
-4. 校验收件人配额与附件限制，通过后写入 `messages`（记录 `msgid`、`fed_origin`、`fed_verified`）并保存附件。
+1. If `X-OnionPost-Origin` is present (and the connection is not authenticated with a local account):
+   - verify origin is a valid 56-character v3 `.onion`;
+   - obtain the origin public key: prefer the `peers.json` cache, otherwise fetch the peer discovery document in real time;
+   - verify the `From` address domain belongs to that node (`peer.domain`, `peer.domain + ".onion"` or `origin`);
+   - verify `X-OnionPost-Sig` has `key` equal to the peer's `key_id`, `bh` equal to the body hash, and a valid Ed25519 signature;
+   - any failure: `550 5.7.1 OnionPost federation signature invalid`, nothing stored;
+   - if local policy is `allowlist` and origin is not registered: `550 5.7.1 sender node not in allowlist`;
+   - rate limit per origin node (default 60 messages per node per hour, `FED_RATE_PER_HOUR`); excess returns `451 4.7.1`.
+2. If unsigned and not AUTH:
+   - if the `MAIL FROM` domain is a registered federated node (or its onion address): `550 5.7.1 signature required for federation mail`;
+   - otherwise treat as a legacy external mail source: accept but mark as unverified (`fed_verified=0`).
+3. Idempotent deduplication: if the same recipient + same `Message-ID` already exists, return `250 OK duplicate ignored` without storing a duplicate.
+4. Check recipient quota and attachment limits; on success store in `messages` (recording `msgid`, `fed_origin`, `fed_verified`) and save attachments.
 
-## 5. 重试、退信（DSN）
+## 5. Retries and bounces (DSN)
 
-- 出站队列持久化：4xx/网络错误按 `60s / 5m / 15m / 1h / 4h` 重试，最多 5 次（`MAX_TRIES`）。
-- 5xx 或重试耗尽后标记 `failed=1`，并给本地发件人投递一封退信：
-  - 发件人：`postmaster@<DOMAIN>`
-  - 主题：`Delivery Status Notification (Failure): <原主题>`
-  - 正文包含收件人、原主题、错误原因、尝试次数和原 `Message-ID`。
+- Persistent outbound queue: 4xx/network errors retry after `60s / 5m / 15m / 1h / 4h`, up to 5 attempts (`MAX_TRIES`).
+- After 5xx or exhausted retries the message is marked `failed=1` and a bounce is delivered to the local sender:
+  - From: `postmaster@<DOMAIN>`
+  - Subject: `Delivery Status Notification (Failure): <original subject>`
+  - Body includes recipient, original subject, error reason, attempt count and original `Message-ID`.
 
-## 6. 数据库字段
+## 6. Database fields
 
-`messages` 表新增（自动迁移）：
+Added to the `messages` table (auto-migrated):
 
-| 字段 | 说明 |
+| Field | Description |
 |---|---|
-| `msgid` | Message-ID，外发创建时生成，入站来自邮件头 |
-| `fed_origin` | 验签通过的来源节点 onion（未验签为空） |
-| `fed_verified` | 1 = 联邦验签通过，0 = 本地/未验签 |
+| `msgid` | Message-ID; generated when creating outbound mail, taken from headers on inbound |
+| `fed_origin` | Verified origin node onion (empty when unverified) |
+| `fed_verified` | 1 = federation signature verified, 0 = local/unverified |
 
-唯一索引：`(recipient, msgid) WHERE msgid != ''`。
+Unique index: `(recipient, msgid) WHERE msgid != ''`.
 
-## 7. 测试钩子（仅用于本地联调）
+## 7. Test hooks (local integration testing only)
 
-- `FED_DISCOVERY_MAP`：JSON，把洋葱地址映射到 `127.0.0.1:端口`，用于在不经过 Tor 的情况下拉取发现文档；投递时也把目标主机解析为 `127.0.0.1`（端口仍取节点声明的 `smtp_port`）。
-- `FED_SMTP_PORT`：发现文档里声明的 SMTP 端口（默认 25）。
-- `MAIL_WORKER_INTERVAL`、`FED_REFRESH_INTERVAL`、`FED_RATE_PER_HOUR`、`FED_DISCOVERY_TIMEOUT`：可调参数。
+- `FED_DISCOVERY_MAP`: JSON mapping onion addresses to `127.0.0.1:port`, used to fetch discovery documents without Tor; delivery also resolves target hosts to `127.0.0.1` (port still taken from the node's declared `smtp_port`).
+- `FED_SMTP_PORT`: SMTP port declared in the discovery document (default 25).
+- `MAIL_WORKER_INTERVAL`, `FED_REFRESH_INTERVAL`, `FED_RATE_PER_HOUR`, `FED_DISCOVERY_TIMEOUT`: tunable parameters.
 
-## 8. 版本与兼容
+## 8. Versioning and compatibility
 
-- 当前版本 `version: 1`；签名头以 `v1` 开头，便于后续扩展。
-- 未实现签名校验的传统洋葱邮局继续通过 `relays.json` 走普通 SMTP。
-- 未来版本计划：节点密钥轮换公告、JSON 联邦 API、DMARC/SPF 风格的域策略、节点信誉。
+- Current version `version: 1`; the signature header starts with `v1` for future extension.
+- Legacy onion mail services without signature verification continue over plain SMTP via `relays.json`.
+- Future plans: node key rotation announcements, JSON federation API, DMARC/SPF-style domain policies, node reputation.

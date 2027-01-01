@@ -29,6 +29,27 @@
 bash install.sh          # 等价于：bash install-termux.sh
 ```
 
+**先把项目文件放到手机上（重要）**
+
+安装脚本不会自己下载仓库，必须先把整个仓库目录放到手机（不要只复制 \`install.sh\`）。常见方式：
+
+\`\`\`bash
+# 方式 A：手机 Termux 直接克隆（推荐）
+pkg install git
+git clone https://github.com/torweb321/onion-post.git ~/onion-post
+cd ~/onion-post
+bash install.sh
+
+# 方式 B：下载 GitHub ZIP 后解压
+pkg install unzip
+curl -L -o onion-post.zip https://github.com/torweb321/onion-post/archive/refs/heads/main.zip
+unzip onion-post.zip
+cd onion-post-main
+bash install.sh
+\`\`\`
+
+也可以用电脑通过 ADB 推送（\`adb push\` 到 \`/sdcard/\`，再在 Termux 里复制到 \`~/onion-mail/\`）。**直接在 Termux 安装不需要 ADB、USB 线或 USB 调试**；只有用电脑辅助推送/更新，或使用局域网网桥模式时，才需要 USB 连接、开发者选项里的“USB 调试”、电脑上的 ADB 工具（网桥模式还需要 \`adb reverse tcp:9001 tcp:9001\`）。如果手机浏览器下载 ZIP，可先在 Termux 执行 \`termux-setup-storage\`，文件通常在 \`~/storage/downloads/\`。
+
 **依赖与设备差异**
 
 - 基础依赖：`bash`、`python3`、`tor`、`curl`。

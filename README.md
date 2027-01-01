@@ -29,6 +29,27 @@ Works in any Unix-like command-line environment with `bash`, `python3`, `tor` an
 bash install.sh          # same as: bash install-termux.sh
 ```
 
+**Getting the project onto an Android phone first (important)**
+
+The installer does not download the repository by itself; put the whole project directory on the phone first (do not copy only \`install.sh\`). Common options:
+
+\`\`\`bash
+# Option A: clone directly in Termux (recommended)
+pkg install git
+git clone https://github.com/torweb321/onion-post.git ~/onion-post
+cd ~/onion-post
+bash install.sh
+
+# Option B: download the GitHub ZIP and unzip it
+pkg install unzip
+curl -L -o onion-post.zip https://github.com/torweb321/onion-post/archive/refs/heads/main.zip
+unzip onion-post.zip
+cd onion-post-main
+bash install.sh
+\`\`\`
+
+You can also push files from a PC with ADB (\`adb push\` to \`/sdcard/\`, then copy them into \`~/onion-mail/\` from Termux). Installing directly in Termux does **not** require ADB, a USB cable or USB debugging. USB debugging, the ADB tool on a PC and a data cable are only needed for PC-assisted pushing/updating, or for LAN bridge mode (which also needs \`adb reverse tcp:9001 tcp:9001\`). If you download the ZIP in the phone browser, run \`termux-setup-storage\` in Termux first; the file is usually under \`~/storage/downloads/\`.
+
 **Prerequisites & dependency handling**
 
 - Base tools: `bash`, `python3`, `tor`, `curl`.

@@ -64,6 +64,8 @@ SOCKS = (os.environ.get("TOR_SOCKS_HOST", "127.0.0.1"),
 RELAYS_FILE = os.path.join(BASE, "relays.json")
 PEERS_FILE = os.path.join(BASE, "peers.json")
 STATIC_DIR = os.path.join(BASE, "static")
+SITE_DIR = os.path.join(BASE, "site")
+SITE_FILES = {"index.html", "styles.css", "app.js", "nodes.json"}
 
 
 def _asset_version():
@@ -2384,6 +2386,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(b"ok\n")
         if path.startswith("/static/"):
             return self.page_static(path[8:])
+        if path == "/site":
+            qs = urllib.parse.urlparse(self.path).query
+            return self.see_other("/site/" + ("?" + qs if qs else ""))
+        if path.startswith("/site/"):
+            return self.page_site(path[6:])
         u = self.me()
         if path == "/":
             return self.see_other("/inbox" if u else "/login")
@@ -3064,6 +3071,32 @@ class Handler(BaseHTTPRequestHandler):
             msg_html = f'<p style="color:{color}">{html.escape(msg)}</p>'
         body = msg_html + extra + self._admin_tabs(tab) + content
         return self.send(layout(t("管理"), body, u))
+
+    def page_site(self, rel):
+        rel = urllib.parse.unquote(rel or "").strip("/")
+        if not rel:
+            rel = "index.html"
+        if rel == "nodes.json" and FED_DIRECTORY:
+            data = {"protocol": "onionpost-federation", "version": FED_VERSION,
+                    "kind": "directory", "seed": onion_host(), "updated": time.time(),
+                    "nodes": fed_directory_nodes()}
+            return self.send(json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"),
+                             ctype="application/json; charset=utf-8")
+        if rel not in SITE_FILES:
+            return self.send(layout("404", "<p class='muted'>" + t("未找到") + "</p>"), 404)
+        path = os.path.join(SITE_DIR, rel)
+        if not os.path.exists(path) and rel == "nodes.json":
+            path = os.path.join(BASE, "nodes.json")
+        try:
+            with open(path, "rb") as fh:
+                data = fh.read()
+        except OSError:
+            return self.send(layout("404", "<p class='muted'>" + t("未找到") + "</p>"), 404)
+        ctypes = {"index.html": "text/html; charset=utf-8",
+                  "styles.css": "text/css; charset=utf-8",
+                  "app.js": "application/javascript; charset=utf-8",
+                  "nodes.json": "application/json; charset=utf-8"}
+        return self.send(data, ctype=ctypes.get(rel, "application/octet-stream"))
 
     def page_static(self, name):
         name = os.path.basename(name)

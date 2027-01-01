@@ -1,8 +1,16 @@
 # Onion Post（洋葱驿站）
 
-[English](README.md) | 简体中文 | [官网](https://torweb321.github.io/onion-post/)
+[English](README.md) | 简体中文 | [主官网](https://torweb321.github.io/onion-post/)
 
 自托管 Tor Hidden Service 匿名邮件系统：纯 Python 标准库 + SQLite，零 Python 第三方依赖，可运行在旧安卓手机（Termux，无 root）或 Linux 电脑上，支持多节点联邦收发与种子目录自动发现。
+
+## 官网与镜像
+
+- **主官网（GitHub Pages）**：https://torweb321.github.io/onion-post/
+- **洋葱镜像（手机种子节点）**：http://hjgpdipiedartwqgrzjnwluwieyrvdioaimvds7fdnigajjvw2xy4cid.onion/site/
+- 电脑节点在线时也可访问：http://lm4iefzms6bqr5kembc4s3yebick453m4eoo22k2qd4w2i7gu3edprqd.onion/site/
+- 任何运行新版 mail.py 且目录中带有 site/ 的节点，都会在 /site/ 提供同一份官网镜像；/ 仍然只用于邮箱登录与收件箱。
+
 
 ## 功能特性
 

@@ -1,8 +1,16 @@
 # Onion Post
 
-English | [简体中文](README_zh.md) | [Website](https://torweb321.github.io/onion-post/)
+English | [简体中文](README_zh.md) | [Main website](https://torweb321.github.io/onion-post/)
 
 A self-hosted anonymous mail system running over Tor Hidden Services: pure Python standard library + SQLite, zero third-party Python dependencies, designed to run on old Android phones (Termux, no root) or Linux machines, with multi-node federation and automatic discovery through a seed directory.
+
+## Website and mirrors
+
+- **Main website (GitHub Pages)**: https://torweb321.github.io/onion-post/
+- **Onion mirror (phone seed node)**: http://hjgpdipiedartwqgrzjnwluwieyrvdioaimvds7fdnigajjvw2xy4cid.onion/site/
+- Also available from the PC node while it is online: http://lm4iefzms6bqr5kembc4s3yebick453m4eoo22k2qd4w2i7gu3edprqd.onion/site/
+- Any node running the current mail.py with the site/ directory serves the same static mirror at /site/; / remains the mailbox login and inbox entry point.
+
 
 ## Features
 

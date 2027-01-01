@@ -17,6 +17,7 @@ A self-hosted anonymous mail system running over Tor Hidden Services: pure Pytho
 - **One-click installer for old phones**: `install-termux.sh` generates hidden service keys and federation identity, configures Tor/ports/admin/autostart, and optionally joins the public directory automatically
 - **Bilingual UI**: English/Chinese, auto-selected from browser language and switchable with a remembered preference
 - **Backup & restore**: `backup.sh` / `restore.sh` package database, attachments, hidden service keys, federation keys and configuration
+- **One-click uninstall**: `uninstall.sh` stops services, creates a safety backup, removes runtime config/keys/data/logs and Termux:Boot autostart, optionally sends a signed removal request to the seed directory, and keeps source, `.git` and backups intact
 - **One-time notes/files**: `/oneshot` generates one-time links `/s/<token>`; user data export via `/export` (ZIP)
 
 ## One-click install (Termux / Linux / macOS command line)
@@ -168,8 +169,9 @@ Onion Post nodes federate over Tor using SMTP plus a lightweight signing and dis
 - Local address: `user@suffix`; cross-node address: `user@<peer-onion>.onion` (the discovery document `domain` is the short suffix).
 - First public seed directory node: `hjgpdipiedartwqgrzjnwluwieyrvdioaimvds7fdnigajjvw2xy4cid.onion`
   - Announce: `POST /federation/announce` (the seed fetches and verifies the node's discovery document)
+  - Signed self-removal: `POST /federation/announce` with `action: "remove"` and an Ed25519 signature over the node identity; `uninstall.sh` calls this before deleting keys so the node is delisted immediately
   - Directory query: `GET /federation/nodes` (aliases: `/federation/nodes.json`, `/.well-known/onionpost-nodes.json`)
-- CLI: `python3 mail.py --announce` announces immediately; `python3 mail.py --sync-peers` syncs directory nodes immediately.
+- CLI: `python3 mail.py --announce` announces immediately; `python3 mail.py --sync-peers` syncs directory nodes immediately; `python3 mail.py --unannounce` sends the signed removal request immediately.
 
 ## Node directory mirror (`nodes.json` / GitHub)
 
@@ -202,6 +204,24 @@ bash restore.sh <backup.tar.gz> --force  # backs up current data first and brief
 ```
 
 **Always back up `hs/` (determines the `.onion` address) and `fed/key.json` (federation identity) offline** — they cannot be recovered if lost.
+
+## Uninstall
+
+```bash
+bash uninstall.sh                 # interactive confirmation; backs up first, then removes runtime files
+bash uninstall.sh --yes           # non-interactive
+bash uninstall.sh --dry-run       # show what would be stopped/removed without changing anything
+```
+
+By default the script:
+
+1. creates a safety backup in `~/onion-backups/` (unless `--no-backup` / `--purge-backups`);
+2. if the node joined the public directory (non-seed), sends a signed removal request (`python3 mail.py --unannounce`) to the seed directory before deleting keys, so it is delisted immediately; otherwise the seed auto-prunes it after 30 days;
+3. stops `watchdog`, `netmode`, `mail.py`, `tor` and any leftover `snowflake-client` (pid files are verified against process cmdline/cwd, so stale pids of unrelated processes are never killed);
+4. removes runtime config/keys/data/logs: `config.env`, `torrc*`, `admin.txt`, `peers.json`, `hs/`, `fed/`, `session.key`, `mail.db*`, `attachments/`, `oneshots/`, `tor-data/`, `*.log`, `*.pid` and network state files;
+5. removes `~/.termux/boot/onionpost.sh` if it points to this install (use `--keep-boot` to keep it).
+
+Source code, `docs/`, `.git/`, `nodes.json`, `sync-directory.sh` and existing backups are never deleted. Useful flags: `--keep-data` (keep `mail.db*`, `attachments/`, `oneshots/`; delete config/keys), `--keep-keys` (keep keys, config and mail data; only stop services and clean logs/cache), `--purge-backups` (also delete `~/onion-backups/onionpost-*.tar.gz`), `--remove-cron` (remove user crontab lines referencing this directory's `start.sh`), `--no-unannounce`, `--help`. If this node is the seed directory node, update the GitHub `nodes.json` mirror manually after uninstalling.
 
 ## Daily commands
 
@@ -236,6 +256,7 @@ curl -s http://127.0.0.1:8100/_health
 ├── docs/FEDERATION_zh.md# Federation Protocol v1 specification (中文)
 ├── install.sh           # Generic one-click installer entry (Termux / Linux / macOS)
 ├── install-termux.sh    # One-click installer implementation
+├── uninstall.sh         # One-click uninstall (stop services, backup, clean runtime, optional seed delisting)
 ├── sync-directory.sh    # Sync seed directory to nodes.json (optional --push)
 ├── nodes.json           # Public mirror of the node directory
 ├── start.sh             # Start Tor / mail.py / watchdog

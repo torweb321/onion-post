@@ -487,12 +487,7 @@ def domain_lock_check():
             pass
 
 
-def fed_ensure_key():
-    os.makedirs(FED_DIR, exist_ok=True)
-    try:
-        os.chmod(FED_DIR, 0o700)
-    except OSError:
-        pass
+def fed_load_key():
     try:
         with open(FED_KEY_FILE, encoding="utf-8") as f:
             data = json.load(f)
@@ -500,6 +495,19 @@ def fed_ensure_key():
         if len(seed) == 32 and data.get("key_id") and data.get("pub"):
             return data
     except Exception:
+        pass
+    raise OSError("node key not found")
+
+
+def fed_ensure_key():
+    os.makedirs(FED_DIR, exist_ok=True)
+    try:
+        os.chmod(FED_DIR, 0o700)
+    except OSError:
+        pass
+    try:
+        return fed_load_key()
+    except OSError:
         pass
     seed = os.urandom(32)
     pub = fedcrypto.publickey(seed)
@@ -844,6 +852,54 @@ def fed_announce_once(timeout=None):
     last_err = "no seed reachable"
     for seed in FED_SEED_NODES:
         if seed == own:
+            continue
+        try:
+            code, body = _fed_http_raw(seed, "POST", "/federation/announce", body=payload,
+                                       timeout=timeout, max_bytes=100000)
+            if code == 200:
+                try:
+                    data = json.loads(body.decode("utf-8"))
+                except Exception:
+                    data = {}
+                return seed, data
+            last_err = f"seed {seed} HTTP {code}"
+        except Exception as e:
+            last_err = f"seed {seed}: {str(e)[:120]}"
+    raise OSError(last_err)
+
+
+def fed_unannounce_canonical(onion, domain, key_id, ts):
+    lines = [
+        "onionpost-unannounce-v1",
+        "onion:" + (onion or "").strip().lower(),
+        "domain:" + (domain or "").strip().lower(),
+        "key_id:" + (key_id or "").strip(),
+        "ts:" + str(int(ts)),
+    ]
+    return "\n".join(lines).encode("utf-8")
+
+
+def fed_unannounce_once(timeout=None):
+    """用节点私钥签名向种子目录请求下架本站节点；成功返回 (seed, response_dict)。"""
+    if not FED_SEED_NODES:
+        raise OSError("no seed nodes configured")
+    timeout = timeout or FED_DISCOVERY_TIMEOUT
+    key = fed_load_key()
+    onion = onion_host().lower()
+    if not _ONION_RE.match(onion):
+        raise OSError("onion address not ready")
+    domain = DOMAIN.strip().lower()
+    ts = int(time.time())
+    seed_bytes = base64.b64decode(key["seed"])
+    sig = base64.b64encode(fedcrypto.sign(
+        seed_bytes, fed_unannounce_canonical(onion, domain, key["key_id"], ts))).decode()
+    payload = json.dumps({
+        "action": "remove", "onion": onion, "domain": domain,
+        "key_id": key["key_id"], "ts": ts, "sig": sig,
+    }, ensure_ascii=False).encode("utf-8")
+    last_err = "no seed reachable"
+    for seed in FED_SEED_NODES:
+        if seed == onion:
             continue
         try:
             code, body = _fed_http_raw(seed, "POST", "/federation/announce", body=payload,
@@ -2718,6 +2774,48 @@ class Handler(BaseHTTPRequestHandler):
         return self.send(json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"),
                          ctype="application/json; charset=utf-8")
 
+    def post_fed_unannounce(self, doc):
+        onion = (doc.get("onion") or "").strip().lower()
+        domain = (doc.get("domain") or "").strip().lower()
+        key_id = (doc.get("key_id") or "").strip()
+        sig_raw = (doc.get("sig") or "").strip()
+        try:
+            ts = int(doc.get("ts") or 0)
+        except Exception:
+            ts = 0
+        if not _ONION_RE.match(onion) or not domain or not key_id or not sig_raw:
+            return self.send(b'{"error":"invalid node info"}', 400,
+                             ctype="application/json; charset=utf-8")
+        if onion == onion_host().lower():
+            return self.send(json.dumps({"ok": True, "seed": True, "removed": False}).encode("utf-8"),
+                             200, ctype="application/json; charset=utf-8")
+        if abs(time.time() - ts) > 600:
+            return self.send(b'{"error":"stale request"}', 400,
+                             ctype="application/json; charset=utf-8")
+        row = q("SELECT * FROM fed_registry WHERE onion=?", (onion,), one=True)
+        if not row:
+            return self.send(json.dumps({"ok": True, "removed": False}).encode("utf-8"),
+                             200, ctype="application/json; charset=utf-8")
+        if row["domain"] != domain or row["key_id"] != key_id:
+            return self.send(b'{"error":"node info mismatch"}', 400,
+                             ctype="application/json; charset=utf-8")
+        try:
+            pub = base64.b64decode(row["fed_key"])
+            sig = base64.b64decode(sig_raw)
+        except Exception:
+            return self.send(b'{"error":"bad signature"}', 400,
+                             ctype="application/json; charset=utf-8")
+        data = fed_unannounce_canonical(onion, domain, key_id, ts)
+        if not fedcrypto.verify(pub, data, sig):
+            return self.send(b'{"error":"bad signature"}', 403,
+                             ctype="application/json; charset=utf-8")
+        q("DELETE FROM fed_registry WHERE onion=?", (onion,))
+        with _FED_ANNOUNCE_LOCK:
+            _FED_ANNOUNCE_LAST.pop(onion, None)
+        print(f"[fed] registry removed: {row['name'] or domain} {domain} {onion}", flush=True)
+        return self.send(json.dumps({"ok": True, "removed": True, "onion": onion}).encode("utf-8"),
+                         200, ctype="application/json; charset=utf-8")
+
     def post_fed_announce(self):
         if not FED_DIRECTORY:
             return self.send(b'{"error":"directory disabled"}', 404,
@@ -2734,6 +2832,8 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(doc, dict):
             return self.send(b'{"error":"invalid json"}', 400,
                              ctype="application/json; charset=utf-8")
+        if doc.get("action") == "remove":
+            return self.post_fed_unannounce(doc)
         onion = (doc.get("onion") or "").strip().lower()
         domain = (doc.get("domain") or "").strip().lower()
         if not _ONION_RE.match(onion) or not domain or "@" in domain or " " in domain:
@@ -3482,6 +3582,14 @@ if __name__ == "__main__":
         fed_ensure_key()
         try:
             seed, data = fed_announce_once(timeout=max(FED_DISCOVERY_TIMEOUT, 30))
+            print(json.dumps({"ok": True, "seed": seed, "result": data}, ensure_ascii=False))
+            sys.exit(0)
+        except Exception as e:
+            print(json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False))
+            sys.exit(1)
+    if "--unannounce" in sys.argv[1:]:
+        try:
+            seed, data = fed_unannounce_once(timeout=max(FED_DISCOVERY_TIMEOUT, 30))
             print(json.dumps({"ok": True, "seed": seed, "result": data}, ensure_ascii=False))
             sys.exit(0)
         except Exception as e:

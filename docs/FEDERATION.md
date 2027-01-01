@@ -68,6 +68,10 @@ Onion Post Federation Protocol v1 lets multiple Onion Post nodes exchange mail o
   - On receipt the seed fetches the announcing node's `/.well-known/onionpost.json` over Tor and verifies onion address, domain, `key_id` and `fed_key` match before storing it; self-reported keys are never trusted;
   - At most one announcement per onion address per 60 seconds (excess returns `429`); default directory capacity is 500 nodes (`FED_REGISTRY_MAX`, excess returns `507`); verification failure returns `400 {"error":"verification failed: ..."}`;
   - Success returns `200 {"ok": true, "node": {"name": ..., "domain": ..., "onion": ..., "key_id": ...}}`.
+  - Node self-removal (v1 extension): before uninstalling, a node can sign a removal request with its own Ed25519 key and `POST` it to `/federation/announce`:
+    `{"action":"remove","onion":...,"domain":...,"key_id":...,"ts":<unix seconds>,"sig":"<base64>"}`.
+    The signed message is five lines joined by `\n`: `onionpost-unannounce-v1`, `onion:<onion>`, `domain:<domain>`, `key_id:<key_id>`, `ts:<ts>`.
+    The seed verifies `ts` is within ±600 seconds, `domain` and `key_id` match the registered record, and `sig` verifies against the stored `fed_key`; it then deletes the node and returns `200 {"ok": true, "removed": true, "onion": ...}`. Unknown nodes return `200 {"ok": true, "removed": false}`; invalid signatures return `403 {"error":"bad signature"}`; domain/key mismatches return `400 {"error":"node info mismatch"}`; stale timestamps return `400 {"error":"stale request"}`; the seed cannot remove itself (`200 {"ok": true, "seed": true, "removed": false}`). Removal also clears the 60-second announce rate limit for that onion address so a reinstall can announce immediately.
 - Directory query: `GET http://<seed>/federation/nodes` (aliases: `/federation/nodes.json`, `/.well-known/onionpost-nodes.json`), returning:
 
 ```json
@@ -89,7 +93,7 @@ Onion Post Federation Protocol v1 lets multiple Onion Post nodes exchange mail o
   - `FED_ANNOUNCE=1`: announce automatically after startup (enabled by default whenever `FED_SEED_NODES` is set); failed announcements retry every 10 minutes, and after success the node re-announces every `FED_ANNOUNCE_INTERVAL` (default 86400 seconds);
   - `FED_AUTO_PEERS=1`: periodically sync nodes from the seed directory (off by default; enabled by the installer when joining the public directory); runs every `FED_SEED_SYNC_INTERVAL` (default same as `FED_REFRESH_INTERVAL`);
   - During sync each node's discovery document is fetched and verified before being written to `peers.json` with `"source": "seed"`; manually registered peers are kept; at most 50 nodes are added per cycle;
-  - CLI: `python3 mail.py --announce` announces immediately and prints JSON; `python3 mail.py --sync-peers` syncs the directory immediately.
+  - CLI: `python3 mail.py --announce` announces immediately and prints JSON; `python3 mail.py --sync-peers` syncs the directory immediately; `python3 mail.py --unannounce` sends the signed removal request immediately (called automatically by `uninstall.sh` before deleting keys).
 - The seed node checks its directory every 60 seconds: nodes not re-verified for more than `FED_REGISTRY_REFRESH` (default 21600 seconds) are re-fetched and their `verified_at` / `status` updated; nodes unreachable for more than 30 days are removed automatically.
 
 ### 2.6 Directory mirror and GitHub sync

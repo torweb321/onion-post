@@ -68,6 +68,10 @@
   - 种子节点收到后经 Tor 反向拉取该节点的 `/.well-known/onionpost.json`，校验洋葱地址、域名、`key_id`、`fed_key` 一致才写入目录，不信任上报方自报的公钥；
   - 同一洋葱地址 60 秒内最多上报一次（超限 `429`）；目录上限默认 500 个节点（`FED_REGISTRY_MAX`，超限 `507`）；校验失败 `400 {"error":"verification failed: ..."}`；
   - 成功返回 `200 {"ok": true, "node": {"name": ..., "domain": ..., "onion": ..., "key_id": ...}}`。
+  - 节点下架（v1 扩展）：节点卸载前可用自身 Ed25519 私钥签名向 `POST /federation/announce` 发送：
+    `{"action":"remove","onion":...,"domain":...,"key_id":...,"ts":<unix 秒>,"sig":"<base64>"}`。
+    签名原文为 5 行（用 `\n` 连接）：`onionpost-unannounce-v1`、`onion:<onion>`、`domain:<domain>`、`key_id:<key_id>`、`ts:<ts>`。
+    种子节点校验 `ts` 在 ±600 秒内、`domain` 与 `key_id` 与已登记记录一致、且签名能用记录中的 `fed_key` 验证后删除该节点，返回 `200 {"ok": true, "removed": true, "onion": ...}`；未登记节点返回 `200 {"ok": true, "removed": false}`；签名错误返回 `403 {"error":"bad signature"}`；域名/密钥不匹配返回 `400 {"error":"node info mismatch"}`；时间戳过期返回 `400 {"error":"stale request"}`；种子节点不能移除自己（返回 `200 {"ok": true, "seed": true, "removed": false}`）。删除后同时清除该洋葱地址的 60 秒上报限速，允许重新安装后立即重新上报。
 - 目录查询：`GET http://<seed>/federation/nodes`（兼容 `/federation/nodes.json` 与 `/.well-known/onionpost-nodes.json`），返回：
 
 ```json
@@ -89,7 +93,7 @@
   - `FED_ANNOUNCE=1`：启动后自动向种子上报（未显式设置时，只要配置了 `FED_SEED_NODES` 就默认开启）；上报失败每 10 分钟重试，成功后每 `FED_ANNOUNCE_INTERVAL`（默认 86400 秒）续报一次；
   - `FED_AUTO_PEERS=1`：定时从种子目录同步节点（默认关闭，安装脚本加入公共目录时自动开启）；每 `FED_SEED_SYNC_INTERVAL`（默认同 `FED_REFRESH_INTERVAL`）执行一次；
   - 同步时逐个拉取对方发现文档复验后写入 `peers.json`，并标记 `"source": "seed"`；手工登记的节点保留不动；同一轮最多新增 50 个节点；
-  - 命令行：`python3 mail.py --announce` 立即上报一次并输出 JSON；`python3 mail.py --sync-peers` 立即同步一次目录。
+  - 命令行：`python3 mail.py --announce` 立即上报一次并输出 JSON；`python3 mail.py --sync-peers` 立即同步一次目录；`python3 mail.py --unannounce` 立即发送签名下架请求（卸载脚本 `uninstall.sh` 会在删除密钥前自动调用）。
 - 种子节点后台每 60 秒检查一次目录：对超过 `FED_REGISTRY_REFRESH`（默认 21600 秒）未复验的节点重新拉取发现文档，更新 `verified_at` / `status`；失联超过 30 天的节点自动清理。
 
 ### 2.6 目录镜像与 GitHub 同步

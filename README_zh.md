@@ -17,6 +17,7 @@
 - **旧手机一键安装**：`install-termux.sh` 自动生成隐藏服务密钥与联邦身份、配置 Tor/端口/管理员/自启，并可自动加入公共目录
 - **中英双语界面**：按浏览器语言自动切换，可手动切换并记忆
 - **备份与恢复**：`backup.sh` / `restore.sh` 打包数据库、附件、隐藏服务密钥、联邦密钥与配置
+- **一键卸载**：`uninstall.sh` 停止服务、自动先备份、清理运行时配置/密钥/数据/日志与 Termux:Boot 自启，可向种子目录发送签名下架请求，同时保留源码、`.git` 与已有备份
 - **一次性便签/文件**：`/oneshot` 生成一次性链接 `/s/<token>`；用户数据导出 `/export`（ZIP）
 
 ## 一键安装（Termux / Linux / macOS 命令行环境）
@@ -168,8 +169,9 @@ Onion Post 节点通过 Tor 使用 SMTP 加上轻量级签名与发现层进行�
 - 本站地址：`用户名@短后缀`；跨节点地址：`用户名@对方洋葱地址.onion`（发现文档 `domain` 为短后缀）。
 - 第一个公共种子目录节点：`hjgpdipiedartwqgrzjnwluwieyrvdioaimvds7fdnigajjvw2xy4cid.onion`
   - 节点上报：`POST /federation/announce`（种子反向校验对方发现文档）
+  - 签名下架：`POST /federation/announce` 携带 `action: "remove"` 与节点私钥对节点身份的签名；`uninstall.sh` 会在删除密钥前自动调用，立即从目录下架
   - 目录查询：`GET /federation/nodes`（兼容 `/federation/nodes.json`、`/.well-known/onionpost-nodes.json`）
-- 命令行：`python3 mail.py --announce` 立即上报；`python3 mail.py --sync-peers` 立即同步目录节点。
+- 命令行：`python3 mail.py --announce` 立即上报；`python3 mail.py --sync-peers` 立即同步目录节点；`python3 mail.py --unannounce` 立即发送签名下架请求。
 
 ## 节点目录镜像（nodes.json / GitHub）
 
@@ -202,6 +204,24 @@ bash restore.sh <备份.tar.gz> --force  # 恢复前会自动备份当前数据�
 ```
 
 **务必离线备份 `hs/`（决定 `.onion` 地址）和 `fed/key.json`（联邦身份）**，丢失后地址和节点身份无法恢复。
+
+## 卸载
+
+```bash
+bash uninstall.sh                 # 交互确认；先备份，再清理运行时文件
+bash uninstall.sh --yes           # 非交互直接卸载
+bash uninstall.sh --dry-run       # 只查看会停止/删除哪些内容，不做任何修改
+```
+
+默认流程：
+
+1. 在 `~/onion-backups/` 创建卸载前安全备份（`--no-backup` 或 `--purge-backups` 可跳过）；
+2. 如果节点加入过公共目录且不是种子节点，在删除密钥前用节点私钥签名向种子目录发送下架请求（`python3 mail.py --unannounce`），立即从目录移除；若发送失败，失联 30 天后种子目录也会自动清理；
+3. 停止 `watchdog`、`netmode`、`mail.py`、`tor` 及残留的 `snowflake-client`（pid 文件会校验进程命令行与工作目录，不会误杀复用了旧 PID 的无关进程）；
+4. 删除运行时配置/密钥/数据/日志：`config.env`、`torrc*`、`admin.txt`、`peers.json`、`hs/`、`fed/`、`session.key`、`mail.db*`、`attachments/`、`oneshots/`、`tor-data/`、`*.log`、`*.pid` 及网络状态文件；
+5. 若 `~/.termux/boot/onionpost.sh` 指向本节点目录则一并移除（`--keep-boot` 可保留）。
+
+源码、`docs/`、`.git/`、`nodes.json`、`sync-directory.sh` 与已有备份永远不会被删除。常用参数：`--keep-data`（保留 `mail.db*`、`attachments/`、`oneshots/`，删除配置与密钥）、`--keep-keys`（保留密钥、配置与邮件数据，只停止服务并清理日志/缓存）、`--purge-backups`（同时删除 `~/onion-backups/onionpost-*.tar.gz`）、`--remove-cron`（移除用户 crontab 中引用本目录 `start.sh` 的启动项）、`--no-unannounce`、`--help`。如果卸载的是种子目录节点，请手动更新 GitHub 的 `nodes.json` 镜像。
 
 ## 日常命令
 
@@ -236,6 +256,7 @@ curl -s http://127.0.0.1:8100/_health
 ├── docs/FEDERATION_zh.md# 联邦协议 v1 规范（中文）
 ├── install.sh           # 通用一键安装入口（Termux / Linux / macOS）
 ├── install-termux.sh    # 一键安装脚本实现
+├── uninstall.sh         # 一键卸载（停止服务、备份、清理运行时、可选种子目录下架）
 ├── sync-directory.sh    # 同步种子目录到 nodes.json（可 --push）
 ├── nodes.json           # 公共节点目录公开镜像
 ├── start.sh             # 启动 Tor / mail.py / watchdog

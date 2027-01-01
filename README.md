@@ -162,6 +162,7 @@ Onion Post nodes federate over Tor using SMTP plus a lightweight signing and dis
 - **Inbound checks**: signature and from-domain verification, `allowlist` policy, per-origin hourly rate limit, `(recipient, Message-ID)` idempotent deduplication, DSN bounce after permanent failure.
 - **PGP key lookup**: `GET /fed/pgp-key/<user>` lets peers fetch a user's OpenPGP public key over Tor; private keys never leave the browser.
 - **Seed directory**: `POST /federation/announce` + `GET /federation/nodes`; nodes auto-announce and auto-sync verified peers; directory is mirrored to [`nodes.json`](nodes.json).
+- **Direct onion addressing**: sending to `user@<peer-onion>.onion` works even if the peer is not in `peers.json`; the local node fetches and validates the peer discovery document over Tor and delivers to its declared SMTP port.
 
 ### Seed directory endpoints
 

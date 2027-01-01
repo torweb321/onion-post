@@ -197,7 +197,7 @@ TR = {
     "----- 原邮件 -----": "----- Original message -----",
     "收件人不存在": "Recipient does not exist",
     "地址格式不对": "Invalid address format",
-    "无法投递：{dom} 不在中继表里。只能发本站 @{domain}，或 relays.json 里登记过的洋葱邮箱": "Cannot deliver: {dom} is not in the relay list. You can only send to @{domain} users here or onion mailboxes listed in relays.json",
+    "无法投递：{dom} 既不是本站 @{domain}，也不在 relays.json 或可用的联邦 Onion Post 节点中": "Cannot deliver: {dom} is neither a local @{domain} address nor a relay in relays.json or a reachable federated Onion Post node",
     "收件人不能为空": "Recipient is required",
     "主题和正文不能都为空": "Subject and body cannot both be empty",
     "今天的发送数量到上限了": "Daily send limit reached",
@@ -425,7 +425,7 @@ def load_relays():
 
 
 def relay_for(dom):
-    dom = (dom or "").lower()
+    dom = (dom or "").strip().lower()
     rel = load_relays().get(dom)
     if isinstance(rel, str):
         rel = {"host": rel, "port": 25}
@@ -434,6 +434,13 @@ def relay_for(dom):
     p = fed_peer_by_domain(dom)
     if p and p.get("onion"):
         return {"host": p["onion"], "port": int(p.get("smtp_port") or 25)}
+    if _ONION_RE.match(dom):
+        try:
+            doc = fed_fetch_discovery(dom)
+            info = fed_validate_doc(doc, dom)
+            return {"host": dom, "port": int(info.get("smtp_port") or FED_SMTP_PORT)}
+        except Exception:
+            return None
     return None
 
 
@@ -460,6 +467,7 @@ _FED_RATE = {}
 _FED_RATE_LOCK = threading.Lock()
 _FED_ANNOUNCE_LAST = {}
 _FED_ANNOUNCE_LOCK = threading.Lock()
+_FED_SYNC_LAST_OK = 0.0
 
 
 def domain_lock_check():
@@ -918,6 +926,7 @@ def fed_unannounce_once(timeout=None):
 
 def fed_seed_sync_once(timeout=None, limit=50):
     """从种子目录拉取节点列表并校验后自动加入 peers。返回新增数量。"""
+    global _FED_SYNC_LAST_OK
     if not FED_SEED_NODES:
         return 0
     timeout = timeout or FED_DISCOVERY_TIMEOUT
@@ -934,6 +943,7 @@ def fed_seed_sync_once(timeout=None, limit=50):
         except Exception as e:
             print(f"[fed] seed {seed} sync failed: {e}", flush=True)
             continue
+        _FED_SYNC_LAST_OK = time.time()
         nodes = doc.get("nodes") if isinstance(doc, dict) else None
         if not isinstance(nodes, list):
             continue
@@ -1187,6 +1197,7 @@ def worker():
     last_sync = 0.0
     last_registry = 0.0
     announced_ok = False
+    synced_ok = _FED_SYNC_LAST_OK > 0
     while True:
         try:
             deliver_pending()
@@ -1198,7 +1209,7 @@ def worker():
                 except Exception as e:
                     print(f"[mail] refresh_peers: {e}", flush=True)
             if FED_ANNOUNCE and FED_SEED_NODES and now - last_announce >= (
-                    FED_ANNOUNCE_INTERVAL if announced_ok else min(600, FED_ANNOUNCE_INTERVAL)):
+                    FED_ANNOUNCE_INTERVAL if announced_ok else min(5, FED_ANNOUNCE_INTERVAL)):
                 last_announce = now
                 try:
                     seed, _res = fed_announce_once()
@@ -1207,12 +1218,14 @@ def worker():
                 except Exception as e:
                     announced_ok = False
                     print(f"[fed] announce failed: {e}", flush=True)
-            if FED_AUTO_PEERS and FED_SEED_NODES and now - last_sync >= FED_SEED_SYNC_INTERVAL:
+            if FED_AUTO_PEERS and FED_SEED_NODES and now - last_sync >= (
+                    FED_SEED_SYNC_INTERVAL if synced_ok else min(5, FED_SEED_SYNC_INTERVAL)):
                 last_sync = now
                 try:
                     fed_seed_sync_once()
                 except Exception as e:
                     print(f"[fed] seed sync: {e}", flush=True)
+                synced_ok = _FED_SYNC_LAST_OK > 0
             if FED_DIRECTORY and now - last_registry >= 60:
                 last_registry = now
                 try:
@@ -3475,7 +3488,7 @@ class Handler(BaseHTTPRequestHandler):
             if not relay_for(dom):
                 return self.page_compose(
                     to_raw, subj, body,
-                    t("无法投递：{dom} 不在中继表里。只能发本站 @{domain}，或 relays.json 里登记过的洋葱邮箱").format(dom=dom, domain=DOMAIN))
+                    t("无法投递：{dom} 既不是本站 @{domain}，也不在 relays.json 或可用的联邦 Onion Post 节点中").format(dom=dom, domain=DOMAIN))
         if self.val(d, "act") == "draft":
             return self.post_save_draft(d, to_raw, subj, body)
         if not to_raw:

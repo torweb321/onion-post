@@ -51,6 +51,7 @@
   3. 文档中的 `domain` 与填写的邮件域一致；
   4. `fed_key` 是合法 32 字节公钥，且 `key_id == sha256(pub)[:16]`。
 - 校验通过后写入 `peers.json`：`name/domain/onion/smtp_port/fed_key/key_id/policy/verified_at/status`，并自动作为投递路由（无需再手改 `relays.json`）。
+- 未登记节点也可直接投递到 `用户名@<对方洋葱>.onion`：本节点经 Tor 拉取并校验对方发现文档后，按其中 `smtp_port` 投递；收件方入站验签同样可通过对方发现文档动态获取公钥。
 - 后台 worker 每 `FED_REFRESH_INTERVAL` 秒（默认 600）刷新一次已登记节点的发现文档，检测密钥轮换与离线状态。
 
 ### 2.4 用户 OpenPGP 公钥查询
@@ -90,8 +91,8 @@
 ```
 - 客户端配置（写入 `config.env` 或环境变量）：
   - `FED_SEED_NODES`：逗号分隔的种子节点洋葱地址；
-  - `FED_ANNOUNCE=1`：启动后自动向种子上报（未显式设置时，只要配置了 `FED_SEED_NODES` 就默认开启）；上报失败每 10 分钟重试，成功后每 `FED_ANNOUNCE_INTERVAL`（默认 86400 秒）续报一次；
-  - `FED_AUTO_PEERS=1`：定时从种子目录同步节点（默认关闭，安装脚本加入公共目录时自动开启）；每 `FED_SEED_SYNC_INTERVAL`（默认同 `FED_REFRESH_INTERVAL`）执行一次；
+  - `FED_ANNOUNCE=1`：启动后自动向种子上报（未显式设置时，只要配置了 `FED_SEED_NODES` 就默认开启）；上报失败后每个 worker 周期（约 20 秒）快速重试直到成功，成功后每 `FED_ANNOUNCE_INTERVAL`（默认 86400 秒）续报一次；
+  - `FED_AUTO_PEERS=1`：定时从种子目录同步节点（默认关闭，安装脚本加入公共目录时自动开启）；每 `FED_SEED_SYNC_INTERVAL`（默认同 `FED_REFRESH_INTERVAL`）执行一次，首次失败也会按 worker 周期快速重试直到成功；
   - 同步时逐个拉取对方发现文档复验后写入 `peers.json`，并标记 `"source": "seed"`；手工登记的节点保留不动；同一轮最多新增 50 个节点；
   - 命令行：`python3 mail.py --announce` 立即上报一次并输出 JSON；`python3 mail.py --sync-peers` 立即同步一次目录；`python3 mail.py --unannounce` 立即发送签名下架请求（卸载脚本 `uninstall.sh` 会在删除密钥前自动调用）。
 - 种子节点后台每 60 秒检查一次目录：对超过 `FED_REGISTRY_REFRESH`（默认 21600 秒）未复验的节点重新拉取发现文档，更新 `verified_at` / `status`；失联超过 30 天的节点自动清理。

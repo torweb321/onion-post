@@ -51,6 +51,7 @@ Onion Post Federation Protocol v1 lets multiple Onion Post nodes exchange mail o
   3. the document `domain` matches the entered mail domain;
   4. `fed_key` is a valid 32-byte public key and `key_id == sha256(pub)[:16]`.
 - On success the peer is stored in `peers.json` as `name/domain/onion/smtp_port/fed_key/key_id/policy/verified_at/status` and automatically used as a delivery route (no need to edit `relays.json`).
+- Unregistered nodes can still be reached directly at `user@<peer-onion>.onion`: the local node fetches and validates the peer's discovery document over Tor, then delivers to its declared `smtp_port`; the recipient's inbound verification likewise resolves the sender's public key from its discovery document when needed.
 - A background worker refreshes registered peers' discovery documents every `FED_REFRESH_INTERVAL` seconds (default 600) to detect key rotation and offline status.
 
 ### 2.4 User OpenPGP public key lookup
@@ -90,8 +91,8 @@ Onion Post Federation Protocol v1 lets multiple Onion Post nodes exchange mail o
 ```
 - Client configuration (`config.env` or environment variables):
   - `FED_SEED_NODES`: comma-separated seed directory onion addresses;
-  - `FED_ANNOUNCE=1`: announce automatically after startup (enabled by default whenever `FED_SEED_NODES` is set); failed announcements retry every 10 minutes, and after success the node re-announces every `FED_ANNOUNCE_INTERVAL` (default 86400 seconds);
-  - `FED_AUTO_PEERS=1`: periodically sync nodes from the seed directory (off by default; enabled by the installer when joining the public directory); runs every `FED_SEED_SYNC_INTERVAL` (default same as `FED_REFRESH_INTERVAL`);
+  - `FED_ANNOUNCE=1`: announce automatically after startup (enabled by default whenever `FED_SEED_NODES` is set); failed announcements retry on each worker cycle (about 20 seconds) until success, and after success the node re-announces every `FED_ANNOUNCE_INTERVAL` (default 86400 seconds);
+  - `FED_AUTO_PEERS=1`: periodically sync nodes from the seed directory (off by default; enabled by the installer when joining the public directory); runs every `FED_SEED_SYNC_INTERVAL` (default same as `FED_REFRESH_INTERVAL`), and failed initial attempts also retry on each worker cycle until the seed is reachable;
   - During sync each node's discovery document is fetched and verified before being written to `peers.json` with `"source": "seed"`; manually registered peers are kept; at most 50 nodes are added per cycle;
   - CLI: `python3 mail.py --announce` announces immediately and prints JSON; `python3 mail.py --sync-peers` syncs the directory immediately; `python3 mail.py --unannounce` sends the signed removal request immediately (called automatically by `uninstall.sh` before deleting keys).
 - The seed node checks its directory every 60 seconds: nodes not re-verified for more than `FED_REGISTRY_REFRESH` (default 21600 seconds) are re-fetched and their `verified_at` / `status` updated; nodes unreachable for more than 30 days are removed automatically.

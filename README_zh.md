@@ -162,6 +162,7 @@ Onion Post 节点通过 Tor 使用 SMTP 加上轻量级签名与发现层进行�
 - **入站校验**：验签与发件域校验、`allowlist` 策略、按来源节点每小时限速、`(收件人, Message-ID)` 幂等去重、永久失败后 DSN 退信。
 - **PGP 公钥查询**：`GET /fed/pgp-key/<用户名>` 供其他节点经 Tor 获取用户 OpenPGP 公钥；私钥始终留在浏览器。
 - **种子目录**：`POST /federation/announce` + `GET /federation/nodes`；节点自动上报、自动同步已校验节点；目录镜像为 [`nodes.json`](nodes.json)。
+- **直连洋葱地址**：向 `用户名@<对方洋葱>.onion` 发信时，即使对方未登记在 `peers.json`，也会经 Tor 拉取并校验对方发现文档后按声明的 SMTP 端口投递。
 
 ### 种子目录接口
 

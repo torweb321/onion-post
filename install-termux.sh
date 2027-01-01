@@ -379,6 +379,30 @@ for cmd in python3 tor curl; do
   fi
 done
 
+install_snowflake_local() {
+  command -v apt-get >/dev/null 2>&1 || return 1
+  command -v dpkg-deb >/dev/null 2>&1 || return 1
+  local tmp deb bin
+  tmp="$(mktemp -d)"
+  if (cd "$tmp" && apt-get download snowflake-client >/dev/null 2>&1); then
+    deb="$(ls "$tmp"/snowflake-client_*.deb 2>/dev/null | head -n 1)"
+    if [ -n "$deb" ] && dpkg-deb -x "$deb" "$tmp/root" >/dev/null 2>&1; then
+      bin="$(find "$tmp/root" -type f -name snowflake-client 2>/dev/null | head -n 1)"
+      if [ -n "$bin" ] && [ -x "$bin" ]; then
+        mkdir -p "$HOME/.local/bin"
+        cp -f "$bin" "$HOME/.local/bin/snowflake-client"
+        chmod +x "$HOME/.local/bin/snowflake-client"
+        rm -rf "$tmp"
+        export PATH="$HOME/.local/bin:$PATH"
+        hash -r 2>/dev/null || true
+        return 0
+      fi
+    fi
+  fi
+  rm -rf "$tmp"
+  return 1
+}
+
 ensure_snowflake_client() {
   if command -v snowflake-client >/dev/null 2>&1; then
     return 0
@@ -398,6 +422,12 @@ ensure_snowflake_client() {
       if [ "$INSTALL_SNOW" = "y" ]; then
         sudo apt-get install -y snowflake-client || true
       fi
+    fi
+  fi
+  if ! command -v snowflake-client >/dev/null 2>&1 && [ "$TERMUX" != "1" ]; then
+    echo "    apt 安装未成功（可能是系统中其他损坏的软件包阻塞了依赖解析），尝试免 root 下载并解包到 ~/.local/bin ..."
+    if install_snowflake_local; then
+      echo "    已通过本地解包安装 snowflake-client"
     fi
   fi
   if command -v snowflake-client >/dev/null 2>&1; then

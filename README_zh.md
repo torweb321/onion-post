@@ -33,7 +33,7 @@ bash install.sh          # 等价于：bash install-termux.sh
 - 基础依赖：`bash`、`python3`、`tor`、`curl`。
 - Termux 上脚本会自动 `pkg install python tor curl termux-tools snowflake-client`。
 - Debian/Ubuntu 上若缺少 `python3`/`tor`/`curl`，会询问并尝试用 `sudo apt-get` 安装；其他系统请先用系统包管理器安装（如 macOS 用 Homebrew）。
-- **Snowflake 模式**（默认）需要 `snowflake-client`：缺少时脚本会提示并尝试安装（Termux 用 `pkg`，Debian/Ubuntu 用 `sudo apt-get install snowflake-client`）；交互模式下安装失败还可以选择改用局域网网桥模式，非交互模式会退出并给出手动安装命令。
+- **Snowflake 模式**（默认）需要 `snowflake-client`：缺少时脚本会提示并尝试安装（Termux 用 `pkg`，Debian/Ubuntu 用 `sudo apt-get install snowflake-client`）；如果 apt 因系统里其他损坏的软件包而无法安装，会自动改为 `apt-get download snowflake-client` 并把二进制解包到 `~/.local/bin/snowflake-client`（无需 root）；交互模式下安装失败还可以选择改用局域网网桥模式，非交互模式会退出并给出手动安装命令。
 - **局域网网桥模式**需要一个可连的 Tor 网桥（例如电脑上的 `tor-bridge` 监听 `127.0.0.1:9001`）；手机还需要 `adb reverse tcp:9001 tcp:9001`。
 - Termux:Boot 开机自启只在 Termux 上配置；Linux 上可用 systemd/cron 开机执行 `bash start.sh`。
 

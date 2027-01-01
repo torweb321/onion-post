@@ -10,6 +10,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import smtplib
 import socket
 import socketserver
@@ -197,7 +198,7 @@ TR = {
     "----- 原邮件 -----": "----- Original message -----",
     "收件人不存在": "Recipient does not exist",
     "地址格式不对": "Invalid address format",
-    "无法投递：{dom} 既不是本站 @{domain}，也不在 relays.json 或可用的联邦 Onion Post 节点中": "Cannot deliver: {dom} is neither a local @{domain} address nor a relay in relays.json or a reachable federated Onion Post node",
+    "无法投递：{dom} 既不是本站 @{domain}，也不在 relays.json 或可用的联邦 Onion Post 节点中": "Cannot deliver: {dom} is not in the relay list (relays.json) and is neither a local @{domain} address nor a reachable federated Onion Post node",
     "收件人不能为空": "Recipient is required",
     "主题和正文不能都为空": "Subject and body cannot both be empty",
     "今天的发送数量到上限了": "Daily send limit reached",
@@ -346,6 +347,131 @@ TR = {
     "本节点公钥指纹：": "This node's key ID: ",
     "联邦验签通过：{origin}": "Federation signature verified: {origin}",
     "外部来源（未验签）": "External sender (unverified)",
+    # 管理员后台
+    "注册已关闭，请联系管理员": "Registration is closed; contact an administrator",
+    "概览": "Overview",
+    "日志": "Logs",
+    "{free} 可用 / 共 {total}": "{free} free / {total} total",
+    "{n} 个（禁用 {d} 个）": "{n} ({d} disabled)",
+    "{n} 封（站内 {l} / 外发 {e}）": "{n} ({l} local / {e} external)",
+    "外发投递": "External delivery",
+    "已投递 {d} · 待投递 {p} · 失败 {f}": "Delivered {d} · Pending {p} · Failed {f}",
+    "附件": "Attachments",
+    "{n} 个 · {size}": "{n} · {size}",
+    "PGP 公钥": "PGP keys",
+    "邮件占用": "Message storage",
+    "数据库": "Database",
+    "磁盘空间": "Disk space",
+    "看门狗": "Watchdog",
+    "运行中（PID {pid}）": "Running (PID {pid})",
+    "未运行": "Stopped",
+    "已引导 {n}%": "Bootstrapped {n}%",
+    "未知": "Unknown",
+    "网络模式": "Network mode",
+    "域名": "Domain",
+    "显示名": "Display name",
+    "洋葱地址": "Onion address",
+    "公钥指纹": "Key ID",
+    "节点策略": "Node policy",
+    "种子目录": "Seed directory",
+    "是": "Yes",
+    "否": "No",
+    "种子节点": "Seed nodes",
+    "自动上报": "Auto announce",
+    "自动同步节点": "Auto sync peers",
+    "开放注册": "Open registration",
+    "关闭注册": "Close registration",
+    "节点信息": "Node info",
+    "统计": "Statistics",
+    "服务状态": "Service status",
+    "注册设置": "Registration settings",
+    "开放注册时允许任何人注册；关闭后只有管理员能创建用户。": "When open, anyone can register; when closed, only administrators can create users.",
+    "管理员": "Admin",
+    "已禁用": "Disabled",
+    "当前账号": "Current account",
+    "新密码（留空随机生成）": "New password (blank = random)",
+    "启用": "Enable",
+    "禁用": "Disable",
+    "生成恢复码": "Generate recovery codes",
+    "确认生成新的恢复码？旧恢复码会立即作废。": "Generate new recovery codes? Old codes will be invalidated immediately.",
+    "取消管理员": "Remove admin",
+    "确认取消该用户的管理员权限？": "Remove this user's admin rights?",
+    "设为管理员": "Make admin",
+    "删除用户": "Delete user",
+    "确认删除该用户？其邮件、附件、草稿和密钥都会被删除。": "Delete this user? Their mail, attachments, drafts and keys will be removed.",
+    "没有匹配的用户": "No matching users",
+    "搜索用户名或显示名": "Search username or display name",
+    "创建用户": "Create user",
+    "初始密码（留空随机生成）": "Initial password (blank = random)",
+    "配额（默认 200MB）": "Quota (default 200MB)",
+    "创建": "Create",
+    "共 {n} 个用户": "{n} users",
+    "共 {n} 封待投递或失败": "{n} pending or failed messages",
+    "全部重试": "Retry all",
+    "删除失败邮件": "Delete failed messages",
+    "确认删除全部失败邮件？": "Delete all failed messages?",
+    "发件人：{s} → 收件人：{r}": "From: {s} → To: {r}",
+    "尝试 {n} 次": "Attempts: {n}",
+    "下次重试：{ts}": "Next retry: {ts}",
+    "上次错误：{err}": "Last error: {err}",
+    "重试": "Retry",
+    "确认删除该待投递邮件？": "Delete this queued message?",
+    "保存策略": "Save policy",
+    "立即上报": "Announce now",
+    "同步节点": "Sync peers",
+    "SMTP 端口：{p}": "SMTP port: {p}",
+    "正常": "OK",
+    "移除": "Remove",
+    "确认移除该节点？": "Remove this peer?",
+    "状态：{s}": "Status: {s}",
+    "确认从种子目录移除该节点？": "Remove this node from the seed directory?",
+    "目录中还没有登记节点": "No nodes registered in the directory yet",
+    "种子目录登记": "Seed directory registry",
+    "本节点不是公共种子目录节点": "This node is not a public seed directory",
+    "联邦操作": "Federation actions",
+    "日志文件不存在": "Log file not found",
+    "大小：{size} · 修改时间：{t} · 最近 {n} 行": "Size: {size} · Modified: {t} · Last {n} lines",
+    "刷新": "Refresh",
+    "日志文件": "Log files",
+    "已把 {u} 的配额设为 {size}": "Quota for {u} set to {size}",
+    "已创建用户 {u}，初始密码：{p}": "Created user {u}; initial password: {p}",
+    "已创建用户 {u}": "Created user {u}",
+    "请立即离线保存以下 8 个恢复码，它们不会再次显示。每个恢复码只能使用一次；生成新码会作废旧码。": "Save these 8 recovery codes offline now; they will not be shown again. Each code works only once, and generating new codes invalidates the old ones.",
+    "未知操作": "Unknown action",
+    "不能禁用当前登录的管理员": "Cannot disable the currently logged-in admin",
+    "已禁用用户 {u}": "Disabled user {u}",
+    "已启用用户 {u}": "Enabled user {u}",
+    "已重置 {u} 的密码，临时密码：{p}": "Password reset for {u}; temporary password: {p}",
+    "已重置 {u} 的密码": "Password reset for {u}",
+    "已为 {u} 生成新的恢复码，旧恢复码已作废。": "Generated new recovery codes for {u}; old codes are invalid.",
+    "该用户已经是管理员": "That user is already an admin",
+    "已把 {u} 设为管理员": "Made {u} an admin",
+    "不能移除自己的管理员权限": "Cannot remove your own admin rights",
+    "该用户不是管理员": "That user is not an admin",
+    "至少保留一个管理员": "At least one admin must remain",
+    "已取消 {u} 的管理员权限": "Removed admin rights from {u}",
+    "不能删除当前登录的管理员": "Cannot delete the currently logged-in admin",
+    "请确认删除操作": "Please confirm the delete operation",
+    "已删除用户 {u}": "Deleted user {u}",
+    "已重置邮件 #{id} 的投递状态": "Reset delivery state for message #{id}",
+    "已重置 {n} 封邮件的投递状态": "Reset delivery state for {n} messages",
+    "已删除待投递邮件 #{id}": "Deleted queued message #{id}",
+    "已删除 {n} 封失败邮件": "Deleted {n} failed messages",
+    "节点不存在": "Peer not found",
+    "已移除节点：{onion}": "Removed peer: {onion}",
+    "登记节点失败：{err}": "Failed to register peer: {err}",
+    "已登记节点：{domain}": "Registered peer: {domain}",
+    "目录中没有该节点": "Node not found in directory",
+    "已从种子目录移除 {name}": "Removed {name} from the seed directory",
+    "节点策略已更新为：{p}": "Node policy updated to: {p}",
+    "未配置种子目录节点": "No seed directory node configured",
+    "上报失败：{err}": "Announce failed: {err}",
+    "已上报到种子目录：{seed}": "Announced to seed directory: {seed}",
+    "同步失败：{err}": "Sync failed: {err}",
+    "已从种子目录同步，新增 {n} 个节点": "Synced from seed directory; {n} new peers",
+    "注册已开放": "Registration opened",
+    "注册已关闭": "Registration closed",
+    "账号已被禁用": "Account disabled",
 }
 
 
@@ -1601,6 +1727,8 @@ def init_db():
         policy TEXT NOT NULL DEFAULT 'open', first_seen REAL NOT NULL,
         verified_at REAL NOT NULL, checked_at REAL NOT NULL DEFAULT 0,
         status TEXT NOT NULL DEFAULT 'ok')""")
+    q("""CREATE TABLE IF NOT EXISTS settings(
+        k TEXT PRIMARY KEY, v TEXT NOT NULL)""")
     os.makedirs(ATTACH_DIR, exist_ok=True)
     os.makedirs(STATIC_DIR, exist_ok=True)
 
@@ -1629,12 +1757,17 @@ def hash_pw(pw, salt=None):
     return salt, d
 
 
-def check_pw(name, pw):
-    row = q("SELECT salt, hash FROM users WHERE name=?", (name,), one=True)
+def pw_matches(name, pw):
+    row = q("SELECT salt, hash, status FROM users WHERE name=?", (name,), one=True)
     if not row:
-        return False
+        return False, False
     _, d = hash_pw(pw, row["salt"])
-    return hmac.compare_digest(d, row["hash"])
+    return hmac.compare_digest(d, row["hash"]), int(row["status"] or 0) == 1
+
+
+def check_pw(name, pw):
+    ok, active = pw_matches(name, pw)
+    return ok and active
 
 
 def csrf_for(name):
@@ -1668,6 +1801,130 @@ def admins():
                     if ln.strip() and not ln.lstrip().startswith("#")}
     except OSError:
         return set()
+
+
+ADMIN_AUDIT_LOG = os.path.join(BASE, "admin_audit.log")
+ADMIN_LOGS = ("mail.log", "tor.log", "snowflake-client.log", "watchdog.log",
+              "netmode.log", "autopurge.log", "admin_audit.log", "sync-directory.log")
+
+
+def add_admin(name):
+    name = (name or "").strip().lower()
+    if not name or name in admins():
+        return False
+    try:
+        with open(ADMIN_FILE, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        lines = ["# 管理员名单：一行一个用户名"]
+    if not lines:
+        lines = ["# 管理员名单：一行一个用户名"]
+    lines.append(name)
+    tmp = ADMIN_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:
+        pass
+    os.replace(tmp, ADMIN_FILE)
+    return True
+
+
+def remove_admin(name):
+    name = (name or "").strip().lower()
+    try:
+        with open(ADMIN_FILE, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return False
+    kept, removed = [], False
+    for ln in lines:
+        if (ln.strip() and not ln.lstrip().startswith("#")
+                and ln.strip().lower() == name):
+            removed = True
+            continue
+        kept.append(ln)
+    if not removed:
+        return False
+    tmp = ADMIN_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write("\n".join(kept) + ("\n" if kept else ""))
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:
+        pass
+    os.replace(tmp, ADMIN_FILE)
+    return True
+
+
+def get_setting(k, default=""):
+    row = q("SELECT v FROM settings WHERE k=?", (k,), one=True)
+    return row["v"] if row else default
+
+
+def set_setting(k, v):
+    q("INSERT OR REPLACE INTO settings(k, v) VALUES(?, ?)", (k, str(v)))
+
+
+def audit_log(actor, action, detail=""):
+    line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} {actor} {action}"
+    if detail:
+        line += " " + str(detail).replace("\n", " ")[:500]
+    try:
+        with open(ADMIN_AUDIT_LOG, "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+        os.chmod(ADMIN_AUDIT_LOG, 0o600)
+    except OSError:
+        pass
+
+
+def pid_alive(pidfile):
+    try:
+        with open(os.path.join(BASE, pidfile), encoding="utf-8") as f:
+            pid = int(f.read().strip())
+        if pid <= 0:
+            return 0
+        os.kill(pid, 0)
+        return pid
+    except Exception:
+        return 0
+
+
+def tor_bootstrap():
+    try:
+        with open(os.path.join(BASE, "tor.log"), "rb") as f:
+            f.seek(0, 2)
+            size = f.tell()
+            f.seek(max(0, size - 65536))
+            data = f.read().decode("utf-8", "replace")
+    except OSError:
+        return None
+    for ln in reversed(data.splitlines()):
+        m = re.search(r"Bootstrapped (\d+)%", ln)
+        if m:
+            return int(m.group(1))
+    return None
+
+
+def admin_log_path(name):
+    name = os.path.basename((name or "").strip())
+    if name not in ADMIN_LOGS and not (name.endswith(".1") and name[:-2] in ADMIN_LOGS):
+        return None
+    return os.path.join(BASE, name)
+
+
+def tail_text(path, max_lines=200, max_bytes=65536):
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            size = f.tell()
+            f.seek(max(0, size - max_bytes))
+            data = f.read().decode("utf-8", "replace")
+        lines = data.splitlines()
+        return "\n".join(lines[-max_lines:]), size
+    except OSError:
+        return None, 0
 
 
 def parse_size(txt):
@@ -1804,6 +2061,30 @@ def remove_attachments(mid):
         pass
 
 
+def delete_user_account(name):
+    row = q("SELECT name FROM users WHERE name=?", (name,), one=True)
+    if not row:
+        return False
+    actual = row["name"]
+    mids = [r["id"] for r in q(
+        "SELECT id FROM messages WHERE sender=? OR recipient=?", (actual, actual))]
+    for mid in mids:
+        remove_attachments(mid)
+        q("DELETE FROM messages WHERE id=?", (mid,))
+    for one in q("SELECT kind, stored_name FROM oneshots WHERE owner=?", (actual,)):
+        if one["kind"] == "file" and one["stored_name"]:
+            try:
+                os.remove(os.path.join(ONESHOT_DIR, os.path.basename(one["stored_name"])))
+            except OSError:
+                pass
+    q("DELETE FROM oneshots WHERE owner=?", (actual,))
+    q("DELETE FROM drafts WHERE owner=?", (actual,))
+    q("DELETE FROM pgp_keys WHERE user=?", (actual,))
+    q("DELETE FROM users WHERE name=?", (actual,))
+    remove_admin(actual)
+    return True
+
+
 def make_session(name, ttl=TTL):
     row = q("SELECT sess_ver FROM users WHERE name=?", (name,), one=True)
     ver = int(row["sess_ver"]) if row else 0
@@ -1822,8 +2103,8 @@ def read_session(val):
     want = hmac.new(skey(), f"{name}|{ver}|{exp}".encode(), hashlib.sha256).hexdigest()
     if not hmac.compare_digest(sig, want) or exp < time.time():
         return None
-    row = q("SELECT sess_ver FROM users WHERE name=?", (name,), one=True)
-    if not row or int(row["sess_ver"]) != ver:
+    row = q("SELECT sess_ver, status FROM users WHERE name=?", (name,), one=True)
+    if not row or int(row["sess_ver"]) != ver or int(row["status"] or 0) != 1:
         return None
     return name
 
@@ -1972,6 +2253,11 @@ def ago(ts):
     if d < 86400:
         return t("{n} 小时前").format(n=d // 3600)
     return time.strftime("%Y-%m-%d %H:%M", time.localtime(ts))
+
+
+def js_confirm_text(text):
+    s = (text or "").replace("\\", "\\\\").replace("'", "\\'")
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -2183,7 +2469,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/users":
             return self.page_users()
         if path == "/admin":
-            return self.page_admin()
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            return self.page_admin(tab=(qs.get("tab") or ["system"])[0],
+                                    q=(qs.get("q") or [""])[0],
+                                    log=(qs.get("f") or [""])[0])
         if path == "/pgp":
             return self.page_pgp()
         if path.startswith("/pgp/key/"):
@@ -2211,6 +2500,12 @@ class Handler(BaseHTTPRequestHandler):
         return self.send(layout(t("登录"), body))
 
     def page_register(self, error="", name=""):
+        if get_setting("register_open", "1") != "1":
+            body = ('<p class="muted">' + html.escape(t("注册已关闭，请联系管理员")) + '</p>'
+                    f'<p><a href="/login">{html.escape(t("登录"))}</a></p>')
+            if error:
+                body = f'<p style="color:#ff8080">{html.escape(error)}</p>' + body
+            return self.send(layout(t("注册"), body))
         cq, ck = chal()
         body = ('<form method="post" action="/register">'
                 f'<input type="text" name="u" placeholder="{html.escape(t("用户名（3-20 位小写字母数字 . _ -）"))}" '
@@ -2382,38 +2677,392 @@ class Handler(BaseHTTPRequestHandler):
                         f'<span class="muted"> · {html.escape(t("{ago}加入").format(ago=ago(r["created"])))}</span></li>' for r in rows)
         return self.send(layout(t("用户"), f'<ul class="msg">{items}</ul>', u))
 
-    def page_admin(self, msg=""):
+    def _admin_form(self, u, action, fields, label, cls="", confirm=None, inputs=""):
+        hidden = "".join(
+            f'<input type="hidden" name="{html.escape(str(k), quote=True)}" value="{html.escape(str(v), quote=True)}">'
+            for k, v in fields.items())
+        cls_attr = f' class="{cls}"' if cls else ""
+        onsub = f' onsubmit="return confirm(\'{js_confirm_text(confirm)}\')"' if confirm else ""
+        return (f'<form method="post" action="{action}" class="inline-form"{onsub}>'
+                f'<input type="hidden" name="c" value="{csrf_for(u)}">{hidden}{inputs}'
+                f'<button type="submit"{cls_attr}>{html.escape(label)}</button></form>')
+
+    def _admin_tabs(self, active):
+        tabs = [("system", t("概览")), ("users", t("用户")), ("queue", t("投递队列")),
+                ("federation", t("联邦节点")), ("logs", t("日志"))]
+        links = ""
+        for k, lbl in tabs:
+            cls = ' class="on"' if k == active else ""
+            links += f'<a href="/admin?tab={k}"{cls}>{html.escape(lbl)}</a>'
+        return f'<nav class="tabs">{links}</nav>'
+
+    def _admin_system(self, u):
+        users_total = q("SELECT COUNT(*) n FROM users", one=True)["n"]
+        users_disabled = q("SELECT COUNT(*) n FROM users WHERE status!=1", one=True)["n"]
+        msg_total = q("SELECT COUNT(*) n FROM messages", one=True)["n"]
+        msg_local = q("SELECT COUNT(*) n FROM messages WHERE ext=0", one=True)["n"]
+        msg_ext = q("SELECT COUNT(*) n FROM messages WHERE ext=1", one=True)["n"]
+        msg_delivered = q("SELECT COUNT(*) n FROM messages WHERE ext=1 AND delivered=1", one=True)["n"]
+        q_pending = q("SELECT COUNT(*) n FROM messages WHERE ext=1 AND delivered=0 AND failed=0", one=True)["n"]
+        q_failed = q("SELECT COUNT(*) n FROM messages WHERE ext=1 AND delivered=0 AND failed=1", one=True)["n"]
+        att = q("SELECT COUNT(*) n, COALESCE(SUM(size_bytes),0) s FROM attachments", one=True)
+        drafts = q("SELECT COUNT(*) n FROM drafts", one=True)["n"]
+        oneshots = q("SELECT COUNT(*) n FROM oneshots", one=True)["n"]
+        pgp = q("SELECT COUNT(*) n FROM pgp_keys", one=True)["n"]
+        msg_bytes = q("SELECT COALESCE(SUM(size_bytes),0) s FROM messages", one=True)["s"]
+        try:
+            db_size = os.path.getsize(DB)
+        except OSError:
+            db_size = 0
+        try:
+            du = shutil.disk_usage(BASE)
+            disk_txt = t("{free} 可用 / 共 {total}").format(free=human_bytes(du.free), total=human_bytes(du.total))
+        except OSError:
+            disk_txt = "-"
+        ident = fed_identity()
+        policy_txt = t("开放联邦") if ident["policy"] == "open" else t("白名单联邦")
+        reg_open = get_setting("register_open", "1") == "1"
+        cards = [
+            (t("用户"), t("{n} 个（禁用 {d} 个）").format(n=users_total, d=users_disabled)),
+            (t("邮件"), t("{n} 封（站内 {l} / 外发 {e}）").format(n=msg_total, l=msg_local, e=msg_ext)),
+            (t("外发投递"), t("已投递 {d} · 待投递 {p} · 失败 {f}").format(
+                d=msg_delivered, p=q_pending, f=q_failed)),
+            (t("附件"), t("{n} 个 · {size}").format(n=att["n"], size=human_bytes(att["s"]))),
+            (t("草稿"), str(drafts)),
+            (t("一次性"), str(oneshots)),
+            (t("PGP 公钥"), str(pgp)),
+            (t("邮件占用"), human_bytes(msg_bytes)),
+            (t("数据库"), human_bytes(db_size)),
+            (t("磁盘空间"), disk_txt),
+        ]
+        cards_html = "".join(
+            f'<div class="stat"><span class="muted">{html.escape(lbl)}</span><b>{html.escape(val)}</b></div>'
+            for lbl, val in cards)
+        svc_items = []
+        for label, pf in (("mail.py", "mail.pid"), ("Tor", "tor.pid"), (t("看门狗"), "watchdog.pid")):
+            pid = pid_alive(pf)
+            st = t("运行中（PID {pid}）").format(pid=pid) if pid else t("未运行")
+            svc_items.append(f'<li><b>{html.escape(label)}</b><span class="muted"> · {html.escape(st)}</span></li>')
+        pct = tor_bootstrap()
+        tor_txt = t("已引导 {n}%").format(n=pct) if pct is not None else t("未知")
+        try:
+            with open(os.path.join(BASE, ".netmode"), encoding="utf-8") as fh:
+                netmode = fh.read().strip()
+        except OSError:
+            netmode = ""
+        if not netmode:
+            netmode = os.environ.get("TOR_MODE", "") or "-"
+        svc_items.append(f'<li><b>Tor bootstrap</b><span class="muted"> · {html.escape(tor_txt)}</span></li>')
+        svc_items.append(f'<li><b>{html.escape(t("网络模式"))}</b><span class="muted"> · {html.escape(netmode)}</span></li>')
+        info_rows = [
+            (t("域名"), DOMAIN),
+            (t("显示名"), NAME or DOMAIN),
+            (t("洋葱地址"), ident["onion"] or t("尚未生成")),
+            (t("公钥指纹"), ident["key_id"]),
+            (t("节点策略"), policy_txt),
+            (t("种子目录"), t("是") if FED_DIRECTORY else t("否")),
+            (t("种子节点"), ", ".join(FED_SEED_NODES) or "-"),
+            (t("自动上报"), t("已启用") if FED_ANNOUNCE else t("未启用")),
+            (t("自动同步节点"), t("已启用") if FED_AUTO_PEERS else t("未启用")),
+            (t("注册"), t("开放注册") if reg_open else t("关闭注册")),
+        ]
+        info_html = "".join(
+            f'<tr><th>{html.escape(k)}</th><td>{html.escape(str(v))}</td></tr>'
+            for k, v in info_rows)
+        reg_form = self._admin_form(
+            u, "/admin/settings",
+            {"tab": "system", "action": "register_open", "value": "0" if reg_open else "1"},
+            t("关闭注册") if reg_open else t("开放注册"))
+        body = (f'<h2>{html.escape(t("节点信息"))}</h2>'
+                f'<div class="table-wrap"><table class="admin-table">{info_html}</table></div>'
+                f'<h2>{html.escape(t("统计"))}</h2><div class="stat-grid">{cards_html}</div>'
+                f'<h2>{html.escape(t("服务状态"))}</h2><ul class="msg">{"".join(svc_items)}</ul>'
+                f'<h2>{html.escape(t("注册设置"))}</h2>'
+                f'<p class="muted">{html.escape(t("开放注册时允许任何人注册；关闭后只有管理员能创建用户。"))}</p>'
+                f'<div class="admin-actions">{reg_form}</div>')
+        return body
+
+    def _admin_users(self, u, qtext):
+        rows = q("SELECT name, created, quota_bytes, status, display_name FROM users ORDER BY created")
+        if qtext:
+            ql = qtext.lower()
+            rows = [r for r in rows if ql in (r["name"] or "").lower()
+                    or ql in (r["display_name"] or "").lower()]
+        admin_set = admins()
+        me_low = u.lower()
+        items = []
+        for r in rows:
+            name = r["name"]
+            nl = name.lower()
+            is_admin = nl in admin_set
+            disabled = int(r["status"] or 0) != 1
+            badges = ""
+            if is_admin:
+                badges += '<span class="badge acc">' + html.escape(t("管理员")) + '</span>'
+            if disabled:
+                badges += '<span class="badge err">' + html.escape(t("已禁用")) + '</span>'
+            if nl == me_low:
+                badges += '<span class="badge">' + html.escape(t("当前账号")) + '</span>'
+            dn = (r["display_name"] or "").strip()
+            name_html = html.escape(name)
+            if dn:
+                name_html += ' <span class="muted">(' + html.escape(dn) + ')</span>'
+            usage = t("已用 {used} / {quota} · {ago}").format(
+                used=human_bytes(user_usage(name)), quota=human_bytes(r["quota_bytes"]),
+                ago=ago(r["created"]))
+            quota_input = (f'<input type="text" name="size" value="{html.escape(human_bytes(r["quota_bytes"]), quote=True)}" '
+                           'inputmode="text" autocapitalize="off" spellcheck="false">')
+            actions = [self._admin_form(
+                u, "/admin/user",
+                {"tab": "users", "action": "quota", "un": name}, t("改配额"),
+                inputs=quota_input)]
+            reset_form = (
+                f'<details class="admin-details"><summary>{html.escape(t("重置密码"))}</summary>'
+                + self._admin_form(
+                    u, "/admin/user",
+                    {"tab": "users", "action": "resetpw", "un": name}, t("重置密码"),
+                    inputs=f'<input type="password" name="pw" placeholder="{html.escape(t("新密码（留空随机生成）"), quote=True)}">')
+                + '</details>')
+            if nl != me_low:
+                if disabled:
+                    actions.append(self._admin_form(
+                        u, "/admin/user", {"tab": "users", "action": "enable", "un": name}, t("启用")))
+                else:
+                    actions.append(self._admin_form(
+                        u, "/admin/user", {"tab": "users", "action": "disable", "un": name}, t("禁用")))
+            actions.append(self._admin_form(
+                u, "/admin/user", {"tab": "users", "action": "recovery", "un": name},
+                t("生成恢复码"), confirm=t("确认生成新的恢复码？旧恢复码会立即作废。")))
+            if nl != me_low:
+                if is_admin:
+                    actions.append(self._admin_form(
+                        u, "/admin/user", {"tab": "users", "action": "admin_remove", "un": name},
+                        t("取消管理员"), confirm=t("确认取消该用户的管理员权限？")))
+                else:
+                    actions.append(self._admin_form(
+                        u, "/admin/user", {"tab": "users", "action": "admin_add", "un": name},
+                        t("设为管理员")))
+                actions.append(self._admin_form(
+                    u, "/admin/user",
+                    {"tab": "users", "action": "delete", "un": name, "confirm": "1"},
+                    t("删除用户"), cls="danger",
+                    confirm=t("确认删除该用户？其邮件、附件、草稿和密钥都会被删除。")))
+            items.append(
+                f'<li><div><b>{name_html}</b> {badges}</div>'
+                f'<div class="muted">{html.escape(usage)}</div>'
+                f'<div class="admin-actions">{"".join(actions)}</div>'
+                f'<div>{reset_form}</div></li>')
+        if items:
+            users_html = f'<ul class="msg">{"".join(items)}</ul>'
+        else:
+            users_html = '<ul class="msg"><li class="muted">' + html.escape(t("没有匹配的用户")) + '</li></ul>'
+        search = ('<form method="get" action="/admin" class="admin-search">'
+                  '<input type="hidden" name="tab" value="users">'
+                  f'<input type="text" name="q" value="{html.escape(qtext, quote=True)}" '
+                  f'placeholder="{html.escape(t("搜索用户名或显示名"), quote=True)}">'
+                  f'<button type="submit">{html.escape(t("搜索"))}</button></form>')
+        create_form = (
+            f'<details class="admin-details"><summary>{html.escape(t("创建用户"))}</summary>'
+            '<form method="post" action="/admin/user" class="admin-form">'
+            f'<input type="hidden" name="c" value="{csrf_for(u)}">'
+            '<input type="hidden" name="tab" value="users">'
+            '<input type="hidden" name="action" value="create">'
+            f'<input type="text" name="un" placeholder="{html.escape(t("用户名"), quote=True)}" required>'
+            f'<input type="password" name="pw" placeholder="{html.escape(t("初始密码（留空随机生成）"), quote=True)}">'
+            f'<input type="text" name="size" placeholder="{html.escape(t("配额（默认 200MB）"), quote=True)}">'
+            f'<button type="submit">{html.escape(t("创建"))}</button></form></details>')
+        return (f'<p class="muted">{html.escape(t("共 {n} 个用户").format(n=len(rows)))}</p>'
+                + search + create_form + users_html)
+
+    def _admin_queue(self, u):
+        rows = q("SELECT id, sender, recipient, subject, created, attempts, failed, next_try_at, last_err "
+                 "FROM messages WHERE ext=1 AND delivered=0 ORDER BY created DESC LIMIT 200")
+        total = q("SELECT COUNT(*) n FROM messages WHERE ext=1 AND delivered=0", one=True)["n"]
+        failed_n = q("SELECT COUNT(*) n FROM messages WHERE ext=1 AND delivered=0 AND failed=1", one=True)["n"]
+        top = (f'<p class="muted">{html.escape(t("共 {n} 封待投递或失败").format(n=total))}</p>'
+               '<div class="admin-actions">'
+               + self._admin_form(u, "/admin/queue", {"tab": "queue", "action": "retry_all"}, t("全部重试"))
+               + (self._admin_form(
+                   u, "/admin/queue",
+                   {"tab": "queue", "action": "delete_failed", "confirm": "1"},
+                   t("删除失败邮件"), cls="danger", confirm=t("确认删除全部失败邮件？"))
+                  if failed_n else "")
+               + '</div>')
+        items = []
+        for r in rows:
+            state = t(" · 失败") if r["failed"] else t(" · 待投递")
+            line = (f'<b>#{r["id"]}</b> <span>{html.escape(r["subject"] or t("(无主题)"))}</span>'
+                    f'<div class="muted">{html.escape(t("发件人：{s} → 收件人：{r}").format(s=disp(r["sender"]), r=disp(r["recipient"])))}'
+                    f'{html.escape(state)} · {html.escape(t("尝试 {n} 次").format(n=r["attempts"]))} · {ago(r["created"])}</div>')
+            if r["next_try_at"]:
+                line += (f'<div class="muted">{html.escape(t("下次重试：{ts}").format(ts=time.strftime("%Y-%m-%d %H:%M", time.localtime(r["next_try_at"]))))}</div>')
+            if r["last_err"]:
+                line += f'<div class="muted">{html.escape(t("上次错误：{err}").format(err=r["last_err"]))}</div>'
+            acts = (self._admin_form(u, "/admin/queue", {"tab": "queue", "action": "retry", "id": r["id"]}, t("重试"))
+                    + self._admin_form(
+                        u, "/admin/queue",
+                        {"tab": "queue", "action": "delete", "id": r["id"], "confirm": "1"},
+                        t("删除"), cls="danger", confirm=t("确认删除该待投递邮件？")))
+            items.append(f'<li>{line}<div class="admin-actions">{acts}</div></li>')
+        if items:
+            items_html = f'<ul class="msg">{"".join(items)}</ul>'
+        else:
+            items_html = '<ul class="msg"><li class="muted">' + html.escape(t("没有待投递或失败的邮件")) + '</li></ul>'
+        return '<h2>' + html.escape(t("投递队列")) + '</h2>' + top + items_html
+
+    def _admin_federation(self, u):
+        ident = fed_identity()
+        peers = load_peers()
+        policy_txt = t("开放联邦") if ident["policy"] == "open" else t("白名单联邦")
+        info_rows = [
+            (t("洋葱地址"), ident["onion"] or t("尚未生成")),
+            (t("域名"), DOMAIN),
+            (t("显示名"), NAME or DOMAIN),
+            (t("公钥指纹"), ident["key_id"]),
+            (t("节点策略"), policy_txt),
+            (t("种子目录"), t("是") if FED_DIRECTORY else t("否")),
+            (t("种子节点"), ", ".join(FED_SEED_NODES) or "-"),
+            (t("自动上报"), t("已启用") if FED_ANNOUNCE else t("未启用")),
+            (t("自动同步节点"), t("已启用") if FED_AUTO_PEERS else t("未启用")),
+        ]
+        info_html = "".join(
+            f'<tr><th>{html.escape(k)}</th><td>{html.escape(str(v))}</td></tr>'
+            for k, v in info_rows)
+        policy_form = (
+            '<form method="post" action="/admin/policy" class="admin-actions">'
+            f'<input type="hidden" name="c" value="{csrf_for(u)}">'
+            '<input type="hidden" name="tab" value="federation">'
+            '<select name="policy">'
+            f'<option value="open"{" selected" if ident["policy"] == "open" else ""}>{html.escape(t("开放联邦"))}</option>'
+            f'<option value="allowlist"{" selected" if ident["policy"] == "allowlist" else ""}>{html.escape(t("白名单联邦"))}</option>'
+            '</select>'
+            f'<button type="submit">{html.escape(t("保存策略"))}</button></form>')
+        fed_actions = (
+            self._admin_form(u, "/admin/announce", {"tab": "federation"}, t("立即上报"))
+            + self._admin_form(u, "/admin/sync_peers", {"tab": "federation"}, t("同步节点")))
+        peer_items = []
+        for p in peers:
+            bits = [t("域名：{domain} · 节点：{onion}").format(
+                domain=p.get("domain", ""), onion=p.get("onion", ""))]
+            if p.get("key_id"):
+                bits.append(t("公钥指纹：{kid}").format(kid=p["key_id"]))
+            if p.get("smtp_port"):
+                bits.append(t("SMTP 端口：{p}").format(p=p["smtp_port"]))
+            bits.append(t("正常") if p.get("status") == "ok" else t("当前不可达"))
+            if p.get("verified_at"):
+                bits.append(t("校验时间：{ts}").format(
+                    ts=time.strftime("%Y-%m-%d %H:%M", time.localtime(p["verified_at"]))))
+            rm = self._admin_form(
+                u, "/admin/peer",
+                {"tab": "federation", "action": "remove", "onion": p.get("onion", "")},
+                t("移除"), cls="danger", confirm=t("确认移除该节点？"))
+            peer_items.append(
+                f'<li><b>{html.escape(p.get("name", ""))}</b>'
+                f'<div class="muted">{html.escape(" · ".join(bits))}</div>'
+                f'<div class="admin-actions">{rm}</div></li>')
+        if peer_items:
+            peers_html = f'<ul class="msg">{"".join(peer_items)}</ul>'
+        else:
+            peers_html = '<ul class="msg"><li class="muted">' + html.escape(t("还没有登记节点")) + '</li></ul>'
+        add_form = (
+            f'<details class="admin-details"><summary>{html.escape(t("登记节点"))}</summary>'
+            '<form method="post" action="/admin/peer" class="admin-form">'
+            f'<input type="hidden" name="c" value="{csrf_for(u)}">'
+            '<input type="hidden" name="tab" value="federation">'
+            '<input type="hidden" name="action" value="add">'
+            f'<input type="text" name="name" placeholder="{html.escape(t("节点名称（可选）"), quote=True)}">'
+            f'<input type="text" name="domain" placeholder="{html.escape(t("邮件域，如 onionpost2"), quote=True)}" required>'
+            f'<input type="text" name="onion" placeholder="{html.escape(t("节点洋葱主机名，以 .onion 结尾"), quote=True)}" required>'
+            f'<button type="submit">{html.escape(t("登记节点"))}</button></form></details>')
+        if FED_DIRECTORY:
+            reg_rows = q("SELECT * FROM fed_registry ORDER BY verified_at DESC LIMIT 500")
+            reg_items = []
+            for r in reg_rows:
+                bits = [t("域名：{domain} · 节点：{onion}").format(domain=r["domain"], onion=r["onion"])]
+                if r["key_id"]:
+                    bits.append(t("公钥指纹：{kid}").format(kid=r["key_id"]))
+                bits.append(t("状态：{s}").format(s=t("正常") if r["status"] == "ok" else t("当前不可达")))
+                if r["verified_at"]:
+                    bits.append(t("校验时间：{ts}").format(
+                        ts=time.strftime("%Y-%m-%d %H:%M", time.localtime(r["verified_at"]))))
+                rm = self._admin_form(
+                    u, "/admin/registry",
+                    {"tab": "federation", "action": "remove", "onion": r["onion"]},
+                    t("移除"), cls="danger", confirm=t("确认从种子目录移除该节点？"))
+                reg_items.append(
+                    f'<li><b>{html.escape(r["name"] or r["domain"])}</b>'
+                    f'<div class="muted">{html.escape(" · ".join(bits))}</div>'
+                    f'<div class="admin-actions">{rm}</div></li>')
+            if reg_items:
+                reg_list = f'<ul class="msg">{"".join(reg_items)}</ul>'
+            else:
+                reg_list = '<ul class="msg"><li class="muted">' + html.escape(t("目录中还没有登记节点")) + '</li></ul>'
+            registry_html = (
+                f'<h2>{html.escape(t("种子目录登记"))}</h2>'
+                f'<p class="muted">{html.escape(t("本节点是公共种子目录节点，已登记节点：{n}").format(n=len(reg_rows)))}</p>'
+                + reg_list)
+        else:
+            registry_html = (f'<h2>{html.escape(t("种子目录登记"))}</h2>'
+                             f'<p class="muted">{html.escape(t("本节点不是公共种子目录节点"))}</p>')
+        return (f'<h2>{html.escape(t("节点信息"))}</h2>'
+                f'<div class="table-wrap"><table class="admin-table">{info_html}</table></div>'
+                f'<h2>{html.escape(t("节点策略"))}</h2><div class="admin-actions">{policy_form}</div>'
+                f'<h2>{html.escape(t("联邦操作"))}</h2><div class="admin-actions">{fed_actions}</div>'
+                f'<h2>{html.escape(t("联邦节点"))}</h2>{peers_html}{add_form}'
+                + registry_html)
+
+    def _admin_logs(self, u, logname):
+        logname = logname if logname in ADMIN_LOGS else "mail.log"
+        links = []
+        for name in ADMIN_LOGS:
+            path = os.path.join(BASE, name)
+            try:
+                sz = human_bytes(os.path.getsize(path))
+            except OSError:
+                sz = "-"
+            active = ' class="on"' if name == logname else ""
+            links.append(
+                f'<a href="/admin?tab=logs&amp;f={urllib.parse.quote(name)}"{active}>{html.escape(name)}</a>'
+                f' <span class="muted">({html.escape(sz)})</span>')
+        path = admin_log_path(logname)
+        text, size = tail_text(path) if path else (None, 0)
+        if text is None:
+            content = f'<p class="muted">{html.escape(t("日志文件不存在"))}</p>'
+        else:
+            try:
+                mtime = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(os.path.getmtime(path)))
+            except OSError:
+                mtime = "-"
+            content = (
+                f'<p class="muted">{html.escape(t("大小：{size} · 修改时间：{t} · 最近 {n} 行").format(size=human_bytes(size), t=mtime, n=200))} '
+                f'<a href="/admin?tab=logs&amp;f={urllib.parse.quote(logname)}">{html.escape(t("刷新"))}</a></p>'
+                f'<pre class="log">{html.escape(text)}</pre>')
+        return ('<h2>' + html.escape(t("日志文件")) + '</h2>'
+                '<div class="log-links">' + " ".join(links) + '</div>' + content)
+
+    def page_admin(self, msg="", tab="system", q="", log="", extra="", err=False):
         u = self.me()
         if not u:
             return self.see_other("/login")
         if u.lower() not in admins():
             return self.send(layout("404", "<p class='muted'>" + t("未找到") + "</p>", u), 404)
-        rows = q("SELECT name, created, quota_bytes FROM users ORDER BY created")
-        users_html = "".join(
-            f'<li><b>{html.escape(disp(r["name"]))}</b>'
-            f'<span class="muted"> · {html.escape(t("已用 {used} / {quota} · {ago}").format(used=human_bytes(user_usage(r["name"])), quota=human_bytes(r["quota_bytes"]), ago=ago(r["created"])))}</span>'
-            '<form method="post" action="/admin/quota" class="bulk">'
-            f'<input type="hidden" name="c" value="{csrf_for(u)}">'
-            f'<input type="hidden" name="un" value="{html.escape(r["name"])}">'
-            f'<input type="text" name="size" value="{human_bytes(r["quota_bytes"])}" '
-            'inputmode="text" autocapitalize="off" spellcheck="false">'
-            f'<button type="submit">{html.escape(t("改配额"))}</button></form></li>'
-            for r in rows)
-        qrows = q("SELECT id, recipient, attempts, failed, delivered, next_try_at, last_err "
-                  "FROM messages WHERE ext=1 AND delivered=0 ORDER BY created DESC LIMIT 50")
-        if qrows:
-            qhtml = "".join(
-                f'<li><a href="/msg/{r["id"]}">#{r["id"]} {html.escape(disp(r["recipient"]))}</a>'
-                f'<span class="muted"> · {html.escape(t(" · 失败") if r["failed"] else t(" · 待投递"))}'
-                + html.escape(t(" · 尝试 {n} 次").format(n=r["attempts"]))
-                + (f' · {html.escape(r["last_err"])}' if r["last_err"] else '')
-                + '</span></li>' for r in qrows)
+        if tab not in ("system", "users", "queue", "federation", "logs"):
+            tab = "system"
+        if tab == "system":
+            content = self._admin_system(u)
+        elif tab == "users":
+            content = self._admin_users(u, q)
+        elif tab == "queue":
+            content = self._admin_queue(u)
+        elif tab == "federation":
+            content = self._admin_federation(u)
         else:
-            qhtml = "<li class='muted'>" + html.escape(t("没有待投递或失败的邮件")) + "</li>"
-        body = ((f'<p style="color:#ff8080">{html.escape(msg)}</p>' if msg else '')
-                + f'<p class="muted">{html.escape(t("用户 {n} 个 · 待投递/失败 {m} 封").format(n=len(rows), m=len(qrows)))}</p>'
-                f'<h2>{html.escape(t("用户与配额"))}</h2><ul class="msg">{users_html}</ul>'
-                f'<h2>{html.escape(t("投递队列"))}</h2><ul class="msg">{qhtml}</ul>')
+            content = self._admin_logs(u, log)
+        msg_html = ""
+        if msg:
+            color = "#ff8080" if err else "var(--acc)"
+            msg_html = f'<p style="color:{color}">{html.escape(msg)}</p>'
+        body = msg_html + extra + self._admin_tabs(tab) + content
         return self.send(layout(t("管理"), body, u))
 
     def page_static(self, name):
@@ -3264,6 +3913,249 @@ class Handler(BaseHTTPRequestHandler):
                       'el.textContent=res.data;}catch(err){el.textContent=L.fail+err;}})();</script>')
         return self.send(layout(t("邮件详情"), body + script + bar, u, bodycls="reading"))
 
+    def post_admin(self, route, d):
+        u = self.me()
+        if not u:
+            return self.see_other("/login")
+        if u.lower() not in admins():
+            return self.send(layout("403", "<p class='muted'>" + html.escape(t("无权操作")) + "</p>", u), 403)
+        tab = self.val(d, "tab")
+        if tab not in ("system", "users", "queue", "federation", "logs"):
+            if route in ("/admin/quota", "/admin/user"):
+                tab = "users"
+            elif route == "/admin/queue":
+                tab = "queue"
+            elif route in ("/admin/peer", "/admin/registry", "/admin/policy",
+                           "/admin/announce", "/admin/sync_peers"):
+                tab = "federation"
+            elif route == "/admin/settings":
+                tab = "system"
+            else:
+                tab = "system"
+
+        def done(msg, ok=True, extra=""):
+            return self.page_admin(msg, tab=tab, extra=extra, err=not ok)
+
+        if route in ("/admin/user", "/admin/quota"):
+            action = "quota" if route == "/admin/quota" else self.val(d, "action")
+            un = self.val(d, "un").strip().lower()
+            if action == "quota":
+                size = parse_size(self.val(d, "size"))
+                if not un or size <= 0:
+                    return done(t("配额格式不对，示例：200MB / 1GB / 1024"), ok=False)
+                if not q("SELECT 1 x FROM users WHERE name=?", (un,), one=True):
+                    return done(t("用户不存在"), ok=False)
+                q("UPDATE users SET quota_bytes=? WHERE name=?", (size, un))
+                audit_log(u, "quota", f"{un} {size}")
+                return done(t("已把 {u} 的配额设为 {size}").format(u=un, size=human_bytes(size)))
+            if action == "create":
+                if not NAME_RE.match(un):
+                    return done(t("用户名只能 3-20 位小写字母/数字/. _ -"), ok=False)
+                if q("SELECT 1 FROM users WHERE name=?", (un,), one=True):
+                    return done(t("这个用户名已被占用"), ok=False)
+                pw = self.val(d, "pw")
+                generated = not bool(pw)
+                if generated:
+                    pw = secrets.token_urlsafe(9)
+                if len(pw) < 8:
+                    return done(t("密码至少 8 位"), ok=False)
+                size_raw = self.val(d, "size").strip()
+                if size_raw:
+                    size = parse_size(size_raw)
+                    if size <= 0:
+                        return done(t("配额格式不对，示例：200MB / 1GB / 1024"), ok=False)
+                else:
+                    size = QUOTA_DEFAULT
+                salt, h = hash_pw(pw)
+                q("INSERT INTO users(name, salt, hash, created, quota_bytes) VALUES(?,?,?,?,?)",
+                  (un, salt, h, time.time(), size))
+                codes = gen_recovery_codes()
+                save_recovery_codes(un, codes)
+                audit_log(u, "create_user", un)
+                msg = (t("已创建用户 {u}，初始密码：{p}").format(u=un, p=pw) if generated
+                       else t("已创建用户 {u}").format(u=un))
+                extra = ('<p class="muted">' + html.escape(t("请立即离线保存以下 8 个恢复码，它们不会再次显示。每个恢复码只能使用一次；生成新码会作废旧码。")) + '</p><ul class="msg">'
+                         + "".join(f'<li><code>{html.escape(c)}</code></li>' for c in codes) + '</ul>')
+                return done(msg, extra=extra)
+            if action not in ("disable", "enable", "resetpw", "recovery", "delete",
+                              "admin_add", "admin_remove"):
+                return done(t("未知操作"), ok=False)
+            if not un or not q("SELECT 1 x FROM users WHERE name=?", (un,), one=True):
+                return done(t("用户不存在"), ok=False)
+            if action == "disable":
+                if un == u.lower():
+                    return done(t("不能禁用当前登录的管理员"), ok=False)
+                q("UPDATE users SET status=0, sess_ver=sess_ver+1 WHERE name=?", (un,))
+                audit_log(u, "disable_user", un)
+                return done(t("已禁用用户 {u}").format(u=un))
+            if action == "enable":
+                q("UPDATE users SET status=1 WHERE name=?", (un,))
+                audit_log(u, "enable_user", un)
+                return done(t("已启用用户 {u}").format(u=un))
+            if action == "resetpw":
+                pw = self.val(d, "pw")
+                generated = not bool(pw)
+                if generated:
+                    pw = secrets.token_urlsafe(9)
+                if len(pw) < 8:
+                    return done(t("新密码至少 8 位"), ok=False)
+                salt, h = hash_pw(pw)
+                q("UPDATE users SET salt=?, hash=?, sess_ver=sess_ver+1 WHERE name=?", (salt, h, un))
+                audit_log(u, "reset_password", un)
+                if generated:
+                    return done(t("已重置 {u} 的密码，临时密码：{p}").format(u=un, p=pw))
+                return done(t("已重置 {u} 的密码").format(u=un))
+            if action == "recovery":
+                codes = gen_recovery_codes()
+                save_recovery_codes(un, codes)
+                audit_log(u, "reset_recovery", un)
+                extra = ('<p class="muted">' + html.escape(t("请立即离线保存以下 8 个恢复码，它们不会再次显示。每个恢复码只能使用一次；生成新码会作废旧码。")) + '</p><ul class="msg">'
+                         + "".join(f'<li><code>{html.escape(c)}</code></li>' for c in codes) + '</ul>')
+                return done(t("已为 {u} 生成新的恢复码，旧恢复码已作废。").format(u=un), extra=extra)
+            if action == "admin_add":
+                if not add_admin(un):
+                    return done(t("该用户已经是管理员"), ok=False)
+                audit_log(u, "admin_add", un)
+                return done(t("已把 {u} 设为管理员").format(u=un))
+            if action == "admin_remove":
+                if un == u.lower():
+                    return done(t("不能移除自己的管理员权限"), ok=False)
+                if un not in admins():
+                    return done(t("该用户不是管理员"), ok=False)
+                if len(admins() - {un}) == 0:
+                    return done(t("至少保留一个管理员"), ok=False)
+                remove_admin(un)
+                audit_log(u, "admin_remove", un)
+                return done(t("已取消 {u} 的管理员权限").format(u=un))
+            if action == "delete":
+                if un == u.lower():
+                    return done(t("不能删除当前登录的管理员"), ok=False)
+                if self.val(d, "confirm") != "1":
+                    return done(t("请确认删除操作"), ok=False)
+                if not delete_user_account(un):
+                    return done(t("用户不存在"), ok=False)
+                audit_log(u, "delete_user", un)
+                return done(t("已删除用户 {u}").format(u=un))
+        if route == "/admin/queue":
+            action = self.val(d, "action")
+            if action == "retry":
+                mid = int(re.sub(r"\D", "", self.val(d, "id")) or 0)
+                if not mid or not q("SELECT 1 x FROM messages WHERE id=? AND ext=1 AND delivered=0",
+                                    (mid,), one=True):
+                    return done(t("邮件不存在"), ok=False)
+                q("UPDATE messages SET attempts=0, failed=0, last_err='', next_try_at=0 "
+                  "WHERE id=? AND ext=1 AND delivered=0", (mid,))
+                audit_log(u, "queue_retry", str(mid))
+                return done(t("已重置邮件 #{id} 的投递状态").format(id=mid))
+            if action == "retry_all":
+                n = q("SELECT COUNT(*) n FROM messages WHERE ext=1 AND delivered=0", one=True)["n"]
+                q("UPDATE messages SET attempts=0, failed=0, last_err='', next_try_at=0 "
+                  "WHERE ext=1 AND delivered=0")
+                audit_log(u, "queue_retry_all", str(n))
+                return done(t("已重置 {n} 封邮件的投递状态").format(n=n))
+            if action == "delete":
+                if self.val(d, "confirm") != "1":
+                    return done(t("请确认删除操作"), ok=False)
+                mid = int(re.sub(r"\D", "", self.val(d, "id")) or 0)
+                if not mid or not q("SELECT 1 x FROM messages WHERE id=? AND ext=1 AND delivered=0",
+                                    (mid,), one=True):
+                    return done(t("邮件不存在"), ok=False)
+                remove_attachments(mid)
+                q("DELETE FROM messages WHERE id=?", (mid,))
+                audit_log(u, "queue_delete", str(mid))
+                return done(t("已删除待投递邮件 #{id}").format(id=mid))
+            if action == "delete_failed":
+                if self.val(d, "confirm") != "1":
+                    return done(t("请确认删除操作"), ok=False)
+                rows = q("SELECT id FROM messages WHERE ext=1 AND delivered=0 AND failed=1")
+                for r in rows:
+                    remove_attachments(r["id"])
+                    q("DELETE FROM messages WHERE id=?", (r["id"],))
+                audit_log(u, "queue_delete_failed", str(len(rows)))
+                return done(t("已删除 {n} 封失败邮件").format(n=len(rows)))
+            return done(t("未知操作"), ok=False)
+        if route == "/admin/peer":
+            action = self.val(d, "action")
+            if action == "remove":
+                onion = self.val(d, "onion").strip().lower()
+                peers = load_peers()
+                kept = [p for p in peers if (p.get("onion") or "").strip().lower() != onion]
+                if len(kept) == len(peers):
+                    return done(t("节点不存在"), ok=False)
+                save_peers(kept)
+                audit_log(u, "peer_remove", onion)
+                return done(t("已移除节点：{onion}").format(onion=onion))
+            if action == "add":
+                name = self.val(d, "name")
+                domain = self.val(d, "domain").strip().lower()
+                onion = self.val(d, "onion").strip().lower()
+                try:
+                    register_peer(name, domain, onion)
+                except ValueError as e:
+                    return done(str(e), ok=False)
+                except Exception as e:
+                    return done(t("登记节点失败：{err}").format(err=str(e)[:120]), ok=False)
+                audit_log(u, "peer_add", f"{domain} {onion}")
+                return done(t("已登记节点：{domain}").format(domain=domain))
+            return done(t("未知操作"), ok=False)
+        if route == "/admin/registry":
+            action = self.val(d, "action")
+            if action == "remove":
+                onion = self.val(d, "onion").strip().lower()
+                row = q("SELECT name, domain FROM fed_registry WHERE onion=?", (onion,), one=True)
+                if not row:
+                    return done(t("目录中没有该节点"), ok=False)
+                q("DELETE FROM fed_registry WHERE onion=?", (onion,))
+                with _FED_ANNOUNCE_LOCK:
+                    _FED_ANNOUNCE_LAST.pop(onion, None)
+                audit_log(u, "registry_remove", onion)
+                return done(t("已从种子目录移除 {name}").format(
+                    name=row["name"] or row["domain"] or onion))
+            return done(t("未知操作"), ok=False)
+        if route == "/admin/policy":
+            val = self.val(d, "policy").strip().lower()
+            if val not in ("open", "allowlist"):
+                return done(t("未知操作"), ok=False)
+            os.makedirs(FED_DIR, exist_ok=True)
+            tmp = FED_POLICY_FILE + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"policy": val, "updated": time.time()}, f, indent=2)
+            try:
+                os.chmod(tmp, 0o600)
+            except OSError:
+                pass
+            os.replace(tmp, FED_POLICY_FILE)
+            audit_log(u, "policy", val)
+            p_txt = t("开放联邦") if val == "open" else t("白名单联邦")
+            return done(t("节点策略已更新为：{p}").format(p=p_txt))
+        if route == "/admin/announce":
+            if not FED_SEED_NODES:
+                return done(t("未配置种子目录节点"), ok=False)
+            try:
+                seed, _res = fed_announce_once(timeout=min(max(FED_DISCOVERY_TIMEOUT, 5), 15))
+            except Exception as e:
+                return done(t("上报失败：{err}").format(err=str(e)[:160]), ok=False)
+            audit_log(u, "announce", seed)
+            return done(t("已上报到种子目录：{seed}").format(seed=seed))
+        if route == "/admin/sync_peers":
+            if not FED_SEED_NODES:
+                return done(t("未配置种子目录节点"), ok=False)
+            try:
+                added = fed_seed_sync_once(timeout=min(max(FED_DISCOVERY_TIMEOUT, 5), 15))
+            except Exception as e:
+                return done(t("同步失败：{err}").format(err=str(e)[:160]), ok=False)
+            audit_log(u, "sync_peers", str(added))
+            return done(t("已从种子目录同步，新增 {n} 个节点").format(n=added))
+        if route == "/admin/settings":
+            action = self.val(d, "action")
+            if action == "register_open":
+                val = "1" if self.val(d, "value") == "1" else "0"
+                set_setting("register_open", val)
+                audit_log(u, "register_open", val)
+                return done(t("注册已开放") if val == "1" else t("注册已关闭"))
+            return done(t("未知操作"), ok=False)
+        return self.send(layout("404", "<p class='muted'>" + t("未找到") + "</p>", u), 404)
+
     # ---- POST ----
     def do_POST(self):
         route = urllib.parse.urlparse(self.path).path
@@ -3271,16 +4163,18 @@ class Handler(BaseHTTPRequestHandler):
         if route in ("/federation/announce", "/fed/announce"):
             return self.post_fed_announce()
         d = self.form()
-        if route in ("/send", "/delete", "/retry", "/passwd", "/star", "/archive",
-                     "/star_clear", "/archive_clear", "/trash_clear",
-                     "/admin/quota",
-                     "/delete_draft", "/restore", "/purge", "/recovery",
-                     "/oneshot", "/peers", "/pgp", "/import"):
+        if (route in ("/send", "/delete", "/retry", "/passwd", "/star", "/archive",
+                      "/star_clear", "/archive_clear", "/trash_clear",
+                      "/delete_draft", "/restore", "/purge", "/recovery",
+                      "/oneshot", "/peers", "/pgp", "/import")
+                or route.startswith("/admin/")):
             u = self.me()
             if not u:
                 return self.see_other("/login")
             if not hmac.compare_digest(self.val(d, "c"), csrf_for(u)):
                 return self.send(layout("403", "<p class='muted'>" + html.escape(t("CSRF 校验失败，请刷新页面后重试")) + "</p>", u), 403)
+        if route.startswith("/admin/"):
+            return self.post_admin(route, d)
         if route == "/login":
             return self.post_login(d)
         if route == "/register":
@@ -3319,20 +4213,6 @@ class Handler(BaseHTTPRequestHandler):
                 q(f"UPDATE messages SET {col}=1-{col} WHERE id=?", (mid,))
             back = self.val(d, "next")
             return self.see_other(back if self._valid_back(back) else f"/msg/{mid}")
-        if route == "/admin/quota":
-            u = self.me()
-            if not u:
-                return self.see_other("/login")
-            if u.lower() not in admins():
-                return self.send(layout("403", "<p class='muted'>" + html.escape(t("无权操作")) + "</p>", u), 403)
-            name = self.val(d, "un").strip().lower()
-            size = parse_size(self.val(d, "size"))
-            if not name or size <= 0:
-                return self.page_admin(t("配额格式不对，示例：200MB / 1GB / 1024"))
-            if not q("SELECT 1 x FROM users WHERE name=?", (name,), one=True):
-                return self.page_admin(t("用户不存在"))
-            q("UPDATE users SET quota_bytes=? WHERE name=?", (size, name))
-            return self.page_admin()
         if route == "/star_clear":
             u = self.me()
             if not u:
@@ -3427,11 +4307,15 @@ class Handler(BaseHTTPRequestHandler):
         LOGIN_FAILS[name] = fails
         if len(fails) >= LOGIN_MAX_FAILS:
             return self.page_login(t("尝试太多次，请稍后再试"), name)
-        if check_pw(name, pw):
+        ok, active = pw_matches(name, pw)
+        if ok and active:
             LOGIN_FAILS.pop(name, None)
             return self.see_other("/inbox",
                                   f"mail_session={make_session(name)}; Path=/; "
                                   f"Max-Age={TTL}; HttpOnly; SameSite=Lax")
+        if ok and not active:
+            time.sleep(0.4)
+            return self.page_login(t("账号已被禁用"), name)
         fails.append(now)
         LOGIN_FAILS[name] = fails
         time.sleep(0.4)
@@ -3439,6 +4323,8 @@ class Handler(BaseHTTPRequestHandler):
         return self.page_login(t("用户名或密码不对"), name)
 
     def post_register(self, d):
+        if get_setting("register_open", "1") != "1":
+            return self.page_register(t("注册已关闭，请联系管理员"))
         name = self.val(d, "u").strip().lower()
         pw = self.val(d, "p")
         if not NAME_RE.match(name):

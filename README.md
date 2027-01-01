@@ -242,6 +242,18 @@ bash backup.sh ~/onion-backups
 curl -s http://127.0.0.1:8100/_health
 ```
 
+## Web admin panel
+
+Administrators can open \`/admin\` (sidebar "Admin"). It has five tabs:
+
+- **Overview**: user/message/attachment/draft/one-time/storage statistics, database and disk usage, mail.py / Tor / watchdog process state, Tor bootstrap percentage, network mode, and the open/closed registration toggle.
+- **Users**: search by username or display name; create users (a blank password generates one shown once, along with recovery codes); change quotas; disable/enable (disabling bumps the session version and blocks web login, POP3/IMAP and SMTP); reset passwords (blank generates a temporary one); regenerate recovery codes; make/remove admins; delete users (also removes their messages, attachments, drafts, one-time items and PGP key; the current admin cannot delete or disable themselves).
+- **Delivery queue**: inspect pending/failed messages (sender, recipient, attempts, next retry, last error); retry one or all; delete one queued message or all failed messages (attachments are removed too).
+- **Federation**: view node identity and policy; switch between open and allowlist federation; announce to the seed directory now; sync seed peers; register/remove peers. Seed directory nodes can also view and remove directory registrations.
+- **Logs**: tail the last 200 lines of \`mail.log\`, \`tor.log\`, \`snowflake-client.log\`, \`watchdog.log\`, \`netmode.log\`, \`autopurge.log\`, \`admin_audit.log\`, and \`sync-directory.log\` (admin-only, safely truncated).
+
+Every admin action checks the admin session and CSRF, and appends an entry to \`admin_audit.log\` (mode 600, rotated by watchdog). The registration toggle is stored in the \`settings\` table and survives restarts.
+
 ## Thunderbird setup
 
 - Proxy: SOCKS `127.0.0.1:9050`, SOCKS v5, remote DNS enabled

@@ -21,7 +21,7 @@ while true; do
     python3 "$BASE/admin_cli.py" autopurge 7 >> "$BASE/autopurge.log" 2>&1 \
       && echo "$today" > "$BASE/.purgeday"
   fi
-  for f in mail.log tor.log snowflake-client.log watchdog.log netmode.log autopurge.log; do
+  for f in mail.log tor.log snowflake-client.log watchdog.log netmode.log autopurge.log admin_audit.log sync-directory.log; do
     if [ -f "$f" ]; then
       sz=$(wc -c < "$f" 2>/dev/null || echo 0)
       if [ "$sz" -gt 5242880 ]; then

@@ -407,34 +407,35 @@ ensure_snowflake_client() {
   if command -v snowflake-client >/dev/null 2>&1; then
     return 0
   fi
-  echo "==> 未找到 snowflake-client（Snowflake 直连模式需要它）。"
+  echo "==> 未找到 snowflake-client，自动尝试安装（Snowflake 直连模式需要它）..."
   if [ "$TERMUX" = "1" ] && [ "$SKIP_DEPS" != "1" ]; then
     echo "    尝试通过 pkg 安装 snowflake-client..."
     pkg install -y snowflake-client >/dev/null 2>&1 || true
   elif command -v apt-get >/dev/null 2>&1; then
-    if [ "$ASSUME_YES" = "1" ] || [ ! -t 0 ]; then
-      if sudo -n true 2>/dev/null; then
+    if [ "$(id -u)" = "0" ]; then
+      echo "    尝试通过 apt-get install -y snowflake-client 安装..."
+      apt-get install -y snowflake-client >/dev/null 2>&1 || true
+    elif [ "$ASSUME_YES" = "1" ] || [ ! -t 0 ]; then
+      if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+        echo "    尝试通过 sudo apt-get install -y snowflake-client 安装..."
         sudo -n apt-get install -y snowflake-client >/dev/null 2>&1 || true
       fi
-    else
-      INSTALL_SNOW="y"
-      ask_yn INSTALL_SNOW "是否用 sudo apt-get install -y snowflake-client 安装？" "y"
-      if [ "$INSTALL_SNOW" = "y" ]; then
-        sudo apt-get install -y snowflake-client || true
-      fi
+    elif command -v sudo >/dev/null 2>&1; then
+      echo "    尝试通过 sudo apt-get install -y snowflake-client 安装（如提示请输入 sudo 密码）..."
+      sudo apt-get install -y snowflake-client || true
     fi
   fi
   if ! command -v snowflake-client >/dev/null 2>&1 && [ "$TERMUX" != "1" ]; then
-    echo "    apt 安装未成功（可能是系统中其他损坏的软件包阻塞了依赖解析），尝试免 root 下载并解包到 ~/.local/bin ..."
+    echo "    apt 安装未成功（可能是系统中其他损坏的软件包阻塞了依赖解析），自动改为免 root 下载并解包到 ~/.local/bin ..."
     if install_snowflake_local; then
-      echo "    已通过本地解包安装 snowflake-client"
+      echo "    已自动安装 snowflake-client 到 ~/.local/bin（无需 root）"
     fi
   fi
   if command -v snowflake-client >/dev/null 2>&1; then
     echo "    snowflake-client 已就绪: $(command -v snowflake-client)"
     return 0
   fi
-  echo "    未能自动安装 snowflake-client。可手动安装：" >&2
+  echo "    自动安装 snowflake-client 失败。可手动安装：" >&2
   echo "      Debian/Ubuntu: sudo apt install snowflake-client" >&2
   echo "      Termux: pkg install snowflake-client" >&2
   echo "      macOS/其他: 用系统包管理器安装 snowflake-client，或改用 --tor bridge" >&2
@@ -564,11 +565,11 @@ if [ "$RESTORED" != "1" ]; then
   if [ "$TOR_MODE" = "snowflake" ]; then
     if ! ensure_snowflake_client; then
       if [ "$ASSUME_YES" = "1" ] || [ ! -t 0 ]; then
-        echo "错误: 缺少 snowflake-client；请安装后重试，或改用 --tor bridge。" >&2
+        echo "错误: 自动安装 snowflake-client 失败；请手动安装后重试，或改用 --tor bridge。" >&2
         exit 1
       fi
       SWITCH_BRIDGE="n"
-      ask_yn SWITCH_BRIDGE "未安装 snowflake-client，是否改用局域网网桥模式？" "y"
+      ask_yn SWITCH_BRIDGE "自动安装 snowflake-client 失败，是否改用局域网网桥模式？" "y"
       if [ "$SWITCH_BRIDGE" = "y" ]; then
         TOR_MODE="bridge"
       else

@@ -19,13 +19,22 @@
 - **备份与恢复**：`backup.sh` / `restore.sh` 打包数据库、附件、隐藏服务密钥、联邦密钥与配置
 - **一次性便签/文件**：`/oneshot` 生成一次性链接 `/s/<token>`；用户数据导出 `/export`（ZIP）
 
-## 一键安装（旧手机 / Termux）
+## 一键安装（Termux / Linux / macOS 命令行环境）
 
-在已安装 Termux 的旧安卓手机上（无需 root），把本项目放到 `~/onion-mail` 后运行：
+只要具备 `bash`、`python3`、`tor`、`curl` 的类 Unix 命令行环境都可以安装：旧安卓手机 Termux（无需 root）、Linux 电脑/服务器、macOS，或 Windows 的 WSL。把本项目放到一个目录后运行：
 
 ```bash
-bash install-termux.sh
+bash install.sh          # 等价于：bash install-termux.sh
 ```
+
+**依赖与设备差异**
+
+- 基础依赖：`bash`、`python3`、`tor`、`curl`。
+- Termux 上脚本会自动 `pkg install python tor curl termux-tools snowflake-client`。
+- Debian/Ubuntu 上若缺少 `python3`/`tor`/`curl`，会询问并尝试用 `sudo apt-get` 安装；其他系统请先用系统包管理器安装（如 macOS 用 Homebrew）。
+- **Snowflake 模式**（默认）需要 `snowflake-client`：缺少时脚本会提示并尝试安装（Termux 用 `pkg`，Debian/Ubuntu 用 `sudo apt-get install snowflake-client`）；交互模式下安装失败还可以选择改用局域网网桥模式，非交互模式会退出并给出手动安装命令。
+- **局域网网桥模式**需要一个可连的 Tor 网桥（例如电脑上的 `tor-bridge` 监听 `127.0.0.1:9001`）；手机还需要 `adb reverse tcp:9001 tcp:9001`。
+- Termux:Boot 开机自启只在 Termux 上配置；Linux 上可用 systemd/cron 开机执行 `bash start.sh`。
 
 脚本会依次询问（全部有默认值，直接回车即可）：
 
@@ -33,7 +42,7 @@ bash install-termux.sh
 - **邮局显示名称**（默认“洋葱驿站 / Onion Post”，留空使用默认）
 - **管理员用户名与密码**（自动创建账号并打印 8 个恢复码）
 - 是否自定义端口（默认 Web `8100`、SMTP `2525`、POP3 `1110`、IMAP `1143`、本机 Tor SOCKS `9050`，隐藏服务对外 Web `80`、SMTP `25`）；端口被占用时会检测：交互模式下会提示重新输入空闲端口（例如系统已有 Tor 占用 `9050` 时默认建议 `9060`），非交互模式会报错退出
-- Tor 接入方式：`Snowflake 直连`（默认，无需电脑）或 `局域网网桥`
+- Tor 接入方式：`Snowflake 直连`（默认，无需电脑；缺少 `snowflake-client` 会自动检测并处理）或 `局域网网桥`
 - 联邦策略：`open`（默认）或 `allowlist`
 - 是否自动上报并加入公共节点目录（默认加入，第一个种子目录节点为 `hjgpdipiedartwqgrzjnwluwieyrvdioaimvds7fdnigajjvw2xy4cid.onion`）
 - 是否自动同步目录中的其他节点（默认开启）
@@ -225,7 +234,8 @@ curl -s http://127.0.0.1:8100/_health
 ├── static/              # 前端样式/脚本与内置 OpenPGP.js
 ├── docs/FEDERATION.md   # 联邦协议 v1 规范（英文）
 ├── docs/FEDERATION_zh.md# 联邦协议 v1 规范（中文）
-├── install-termux.sh    # 旧手机/Termux 一键安装脚本
+├── install.sh           # 通用一键安装入口（Termux / Linux / macOS）
+├── install-termux.sh    # 一键安装脚本实现
 ├── sync-directory.sh    # 同步种子目录到 nodes.json（可 --push）
 ├── nodes.json           # 公共节点目录公开镜像
 ├── start.sh             # 启动 Tor / mail.py / watchdog

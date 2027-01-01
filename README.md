@@ -19,13 +19,22 @@ A self-hosted anonymous mail system running over Tor Hidden Services: pure Pytho
 - **Backup & restore**: `backup.sh` / `restore.sh` package database, attachments, hidden service keys, federation keys and configuration
 - **One-time notes/files**: `/oneshot` generates one-time links `/s/<token>`; user data export via `/export` (ZIP)
 
-## One-click install (old phone / Termux)
+## One-click install (Termux / Linux / macOS command line)
 
-On an old Android phone with Termux installed (no root), place this project in `~/onion-mail` and run:
+Works in any Unix-like command-line environment with `bash`, `python3`, `tor` and `curl` — Termux on an old Android phone (no root), a Linux PC/server, macOS, or WSL on Windows. Place this project in a folder and run:
 
 ```bash
-bash install-termux.sh
+bash install.sh          # same as: bash install-termux.sh
 ```
+
+**Prerequisites & dependency handling**
+
+- Base tools: `bash`, `python3`, `tor`, `curl`.
+- On Termux the installer runs `pkg install` for `python tor curl termux-tools snowflake-client`.
+- On Debian/Ubuntu it detects missing `python3`/`tor`/`curl` and asks to install them via `sudo apt-get`; other systems should install them first (for example macOS with Homebrew).
+- **Snowflake mode** (default) requires `snowflake-client`. If it is missing, the installer prompts to install it (on Termux via `pkg`, on Debian/Ubuntu via `sudo apt-get install snowflake-client`); in interactive mode it can fall back to LAN bridge mode if you prefer, and in non-interactive mode it exits with manual installation instructions.
+- **LAN bridge mode** requires a reachable Tor bridge (e.g. `tor-bridge` on `127.0.0.1:9001`); phones additionally need `adb reverse tcp:9001 tcp:9001`.
+- Termux:Boot autostart is only configured on Termux; on Linux use systemd/cron to run `bash start.sh` at boot.
 
 The script asks the following (every prompt has a default — press Enter to accept):
 
@@ -33,7 +42,7 @@ The script asks the following (every prompt has a default — press Enter to acc
 - **Station display name** (default “洋葱驿站 / Onion Post”; leave empty to use the default)
 - **Admin username and password** (creates the account and prints 8 recovery codes)
 - Whether to customize ports (defaults: Web `8100`, SMTP `2525`, POP3 `1110`, IMAP `1143`, local Tor SOCKS `9050`; hidden service external Web `80`, SMTP `25`). Occupied ports are detected: interactively the installer asks again for a free port (for example suggests `9060` when system Tor already uses `9050`), non-interactively it exits with a clear error
-- Tor access mode: `Snowflake direct` (default, no PC required) or `LAN bridge`
+- Tor access mode: `Snowflake direct` (default, no PC required; missing `snowflake-client` is detected and handled) or `LAN bridge`
 - Federation policy: `open` (default) or `allowlist`
 - Whether to automatically announce and join the public node directory (default yes; the first seed directory node is `hjgpdipiedartwqgrzjnwluwieyrvdioaimvds7fdnigajjvw2xy4cid.onion`)
 - Whether to automatically sync other nodes from the directory (default yes)
@@ -225,7 +234,8 @@ curl -s http://127.0.0.1:8100/_health
 ├── static/              # Frontend CSS/JS and bundled OpenPGP.js
 ├── docs/FEDERATION.md   # Federation Protocol v1 specification (English)
 ├── docs/FEDERATION_zh.md# Federation Protocol v1 specification (中文)
-├── install-termux.sh    # One-click installer for old phones / Termux
+├── install.sh           # Generic one-click installer entry (Termux / Linux / macOS)
+├── install-termux.sh    # One-click installer implementation
 ├── sync-directory.sh    # Sync seed directory to nodes.json (optional --push)
 ├── nodes.json           # Public mirror of the node directory
 ├── start.sh             # Start Tor / mail.py / watchdog

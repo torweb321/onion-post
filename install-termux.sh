@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Onion Post（洋葱驿站）旧手机 / Termux 一键安装脚本
-# 用法: bash install-termux.sh [选项]
+# Onion Post（洋葱驿站）一键安装脚本（Termux / Linux / macOS 等命令行环境）
+# 用法: bash install-termux.sh [选项]（也可用 bash install.sh）
 #   -y, --yes                 全部使用默认值，非交互安装
 #   --domain <后缀>           邮局短域名后缀（如 onionpost；装好后不可修改）
 #   --name <显示名称>         邮局显示名称（留空为默认“洋葱驿站 / Onion Post”）
@@ -8,7 +8,7 @@
 #   --admin-password <密码>   管理员密码（非交互时省略则随机生成）
 #   --port/--smtp-port/--pop3-port/--imap-port <端口>
 #   --ext-web-port/--ext-smtp-port <端口>   隐藏服务对外端口（默认 80 / 25）
-#   --tor <snowflake|bridge>  Tor 接入方式（默认 snowflake）
+#   --tor <snowflake|bridge>  Tor 接入方式（默认 snowflake；缺少 snowflake-client 时会提示并尝试安装）
 #   --bridge-port <端口> --bridge-fp <指纹>  局域网网桥（bridge 模式）
 #   --tor-socks-port <端口>   本机 Tor SOCKS 端口（默认 9050）
 #   --policy <open|allowlist> 联邦策略（默认 open）
@@ -18,7 +18,7 @@
 #   --no-boot                 不配置 Termux:Boot 自启
 #   --restore <backup.tar.gz> 从备份恢复（保留备份中的身份与密钥）
 #   --push-github             安装/续报后自动执行 sync-directory.sh --push 更新 GitHub 节点目录
-#   --skip-deps               跳过 pkg 依赖安装
+#   --skip-deps               跳过依赖自动安装
 set -u
 
 BASE="$(cd "$(dirname "$0")" && pwd)"
@@ -340,17 +340,76 @@ fi
 
 # ---------- 依赖 ----------
 if [ "$TERMUX" = "1" ] && [ "$SKIP_DEPS" != "1" ]; then
-  echo "==> 安装依赖（python / tor / curl / termux-tools）..."
+  echo "==> 安装依赖（python / tor / curl / termux-tools / snowflake-client）..."
   pkg update -y >/dev/null 2>&1 || true
-  if ! pkg install -y python tor curl termux-tools; then
+  if ! pkg install -y python tor curl termux-tools snowflake-client; then
     echo "依赖安装失败，请检查网络后重试。" >&2
     exit 1
   fi
 fi
-if ! command -v python3 >/dev/null 2>&1; then
-  echo "错误: 找不到 python3，请先安装 Python。" >&2
-  exit 1
+missing_deps=""
+for cmd in python3 tor curl; do
+  command -v "$cmd" >/dev/null 2>&1 || missing_deps="$missing_deps $cmd"
+done
+if [ -n "$missing_deps" ]; then
+  echo "==> 缺少依赖:${missing_deps}"
+  if command -v apt-get >/dev/null 2>&1; then
+    if [ "$ASSUME_YES" = "1" ] || [ ! -t 0 ]; then
+      if sudo -n true 2>/dev/null; then
+        sudo -n apt-get install -y $missing_deps || true
+      fi
+    else
+      INSTALL_DEPS="y"
+      ask_yn INSTALL_DEPS "是否用 sudo apt-get install 安装缺少的依赖（${missing_deps# }）？" "y"
+      if [ "$INSTALL_DEPS" = "y" ]; then
+        sudo apt-get install -y $missing_deps || true
+      fi
+    fi
+  elif [ "$TERMUX" != "1" ]; then
+    echo "错误: 缺少依赖:${missing_deps}。请先安装 python3、tor、curl。" >&2
+    echo "      Debian/Ubuntu: sudo apt install python3 tor curl" >&2
+    echo "      macOS: brew install python tor" >&2
+    exit 1
+  fi
 fi
+for cmd in python3 tor curl; do
+  if ! command -v "$cmd" >/dev/null 2>&1; then
+    echo "错误: 找不到 $cmd，请先安装后再运行（需要 python3、tor、curl）。" >&2
+    exit 1
+  fi
+done
+
+ensure_snowflake_client() {
+  if command -v snowflake-client >/dev/null 2>&1; then
+    return 0
+  fi
+  echo "==> 未找到 snowflake-client（Snowflake 直连模式需要它）。"
+  if [ "$TERMUX" = "1" ] && [ "$SKIP_DEPS" != "1" ]; then
+    echo "    尝试通过 pkg 安装 snowflake-client..."
+    pkg install -y snowflake-client >/dev/null 2>&1 || true
+  elif command -v apt-get >/dev/null 2>&1; then
+    if [ "$ASSUME_YES" = "1" ] || [ ! -t 0 ]; then
+      if sudo -n true 2>/dev/null; then
+        sudo -n apt-get install -y snowflake-client >/dev/null 2>&1 || true
+      fi
+    else
+      INSTALL_SNOW="y"
+      ask_yn INSTALL_SNOW "是否用 sudo apt-get install -y snowflake-client 安装？" "y"
+      if [ "$INSTALL_SNOW" = "y" ]; then
+        sudo apt-get install -y snowflake-client || true
+      fi
+    fi
+  fi
+  if command -v snowflake-client >/dev/null 2>&1; then
+    echo "    snowflake-client 已就绪: $(command -v snowflake-client)"
+    return 0
+  fi
+  echo "    未能自动安装 snowflake-client。可手动安装：" >&2
+  echo "      Debian/Ubuntu: sudo apt install snowflake-client" >&2
+  echo "      Termux: pkg install snowflake-client" >&2
+  echo "      macOS/其他: 用系统包管理器安装 snowflake-client，或改用 --tor bridge" >&2
+  return 1
+}
 
 # ---------- 备份恢复（可选，在交互提问之前） ----------
 RESTORED=0
@@ -472,6 +531,21 @@ if [ "$RESTORED" != "1" ]; then
     snowflake|bridge) ;;
     *) echo "错误: Tor 模式只能是 snowflake 或 bridge" >&2; exit 2 ;;
   esac
+  if [ "$TOR_MODE" = "snowflake" ]; then
+    if ! ensure_snowflake_client; then
+      if [ "$ASSUME_YES" = "1" ] || [ ! -t 0 ]; then
+        echo "错误: 缺少 snowflake-client；请安装后重试，或改用 --tor bridge。" >&2
+        exit 1
+      fi
+      SWITCH_BRIDGE="n"
+      ask_yn SWITCH_BRIDGE "未安装 snowflake-client，是否改用局域网网桥模式？" "y"
+      if [ "$SWITCH_BRIDGE" = "y" ]; then
+        TOR_MODE="bridge"
+      else
+        exit 1
+      fi
+    fi
+  fi
   if [ "$TOR_MODE" = "bridge" ]; then
     if [ "$SET_BRIDGE_PORT" != "1" ] && [ "$ASSUME_YES" != "1" ] && [ -t 0 ]; then
       while true; do ask_var BRIDGE_PORT "局域网网桥端口（PC 上 tor-bridge 监听端口，需 adb reverse）" "9001"; valid_port "$BRIDGE_PORT" && break; echo "端口需为 1024-65535"; done
@@ -574,7 +648,10 @@ write_torrc() {
       fi
     else
       sf="$(command -v snowflake-client 2>/dev/null || true)"
-      [ -z "$sf" ] && sf="/data/data/com.termux/files/usr/bin/snowflake-client"
+      if [ -z "$sf" ]; then
+        echo "错误: 找不到 snowflake-client，无法生成 Snowflake 配置。" >&2
+        exit 1
+      fi
       echo "UseBridges 1"
       echo "ClientTransportPlugin snowflake exec $sf -url https://snowflake-broker.torproject.net/ -ice stun:stun.l.google.com:19302,stun:stun.antisip.com:3478,stun:stun.bluesip.net:3478,stun:stun.dus.net:3478,stun:stun.epygi.com:3478,stun:stun.sonetel.com:3478,stun:stun.uls.co.za:3478,stun:stun.voipgate.com:3478,stun:stun.voys.nl:3478 -log $BASE/snowflake-client.log"
       echo "Bridge snowflake 192.0.2.3:80 2B280B23E1107BB62ABFC40DDCC8824814F80A72"
@@ -586,7 +663,7 @@ write_torrc() {
 if [ "$TOR_MODE" = "bridge" ]; then
   write_torrc "$BASE/torrc" bridge
   cp -f "$BASE/torrc" "$BASE/torrc.lanbridge.bak"
-  if [ "$TERMUX" = "1" ] || command -v snowflake-client >/dev/null 2>&1; then
+  if command -v snowflake-client >/dev/null 2>&1; then
     write_torrc "$BASE/torrc.snowflake.bak" snowflake
   else
     rm -f "$BASE/torrc.snowflake.bak"

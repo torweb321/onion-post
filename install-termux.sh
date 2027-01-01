@@ -412,7 +412,9 @@ ensure_snowflake_client() {
     echo "    尝试通过 pkg 安装 snowflake-client..."
     pkg install -y snowflake-client >/dev/null 2>&1 || true
   elif command -v apt-get >/dev/null 2>&1; then
-    if [ "$(id -u)" = "0" ]; then
+    if ! apt-get -s install snowflake-client >/dev/null 2>&1; then
+      echo "    检测到系统 apt 依赖异常（例如其他损坏的软件包阻塞），跳过 apt，改用免 root 下载解包..."
+    elif [ "$(id -u)" = "0" ]; then
       echo "    尝试通过 apt-get install -y snowflake-client 安装..."
       apt-get install -y snowflake-client >/dev/null 2>&1 || true
     elif [ "$ASSUME_YES" = "1" ] || [ ! -t 0 ]; then
@@ -426,7 +428,7 @@ ensure_snowflake_client() {
     fi
   fi
   if ! command -v snowflake-client >/dev/null 2>&1 && [ "$TERMUX" != "1" ]; then
-    echo "    apt 安装未成功（可能是系统中其他损坏的软件包阻塞了依赖解析），自动改为免 root 下载并解包到 ~/.local/bin ..."
+    echo "    正在免 root 下载并解包 snowflake-client 到 ~/.local/bin（可能需要几十秒）..."
     if install_snowflake_local; then
       echo "    已自动安装 snowflake-client 到 ~/.local/bin（无需 root）"
     fi

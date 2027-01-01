@@ -58,6 +58,7 @@ SET_TOR=0
 SET_BRIDGE_PORT=0
 SET_BRIDGE_FP=0
 SET_POLICY=0
+SET_TOR_SOCKS=0
 SET_SEED=0
 SET_ANNOUNCE=0
 SET_AUTO_PEERS=0
@@ -91,7 +92,7 @@ while [ "$#" -gt 0 ]; do
     --tor) need_val "$@"; TOR_MODE="$2"; SET_TOR=1; shift 2 ;;
     --bridge-port) need_val "$@"; BRIDGE_PORT="$2"; SET_BRIDGE_PORT=1; shift 2 ;;
     --bridge-fp) need_val "$@"; BRIDGE_FP="$2"; SET_BRIDGE_FP=1; shift 2 ;;
-    --tor-socks-port) need_val "$@"; TOR_SOCKS="$2"; shift 2 ;;
+    --tor-socks-port) need_val "$@"; TOR_SOCKS="$2"; SET_TOR_SOCKS=1; shift 2 ;;
     --policy) need_val "$@"; POLICY="$2"; SET_POLICY=1; shift 2 ;;
     --seed) need_val "$@"; SEED="$2"; SET_SEED=1; shift 2 ;;
     --no-announce) ANNOUNCE=0; SET_ANNOUNCE=1; shift ;;
@@ -169,6 +170,48 @@ ask_pass() {
   done
 }
 
+ask_free_port() {
+  local __v="$1" __p="$2" __d="$3" __val=""
+  while true; do
+    ask_var "$__v" "$__p" "$__d"
+    __val="${!__v}"
+    if ! valid_port "$__val"; then
+      echo "端口需为 1024-65535"
+      [ "$ASSUME_YES" = "1" ] || [ ! -t 0 ] && return 1
+      continue
+    fi
+    if check_port_free "$__val"; then
+      return 0
+    fi
+    echo "端口 127.0.0.1:$__val 已被占用，请换一个端口。"
+    if [ "$ASSUME_YES" = "1" ] || [ ! -t 0 ]; then
+      return 1
+    fi
+    if [ "$__val" = "9050" ]; then __d="9060"; fi
+  done
+}
+
+ensure_port_free() {
+  local __v="$1" __l="$2" __val="${!1}"
+  if ! valid_port "$__val"; then
+    echo "错误: 本机端口无效: $__val" >&2
+    exit 2
+  fi
+  if check_port_free "$__val"; then
+    return 0
+  fi
+  if [ "$ASSUME_YES" = "1" ] || [ ! -t 0 ]; then
+    echo "错误: 本机端口 127.0.0.1:$__val 已被占用。" >&2
+    echo "      Web/SMTP/POP3/IMAP 可用 --port/--smtp-port/--pop3-port/--imap-port 修改；" >&2
+    echo "      Tor SOCKS 端口可用 --tor-socks-port 修改（例如系统已有 Tor 占用 9050 时改用 9060）。" >&2
+    exit 1
+  fi
+  echo "端口 127.0.0.1:$__val 已被占用，请为 $__l 选择其他端口。"
+  local __def="$__val"
+  [ "$__val" = "9050" ] && __def="9060"
+  ask_free_port "$__v" "$__l 端口" "$__def" || exit 1
+}
+
 valid_domain() {
   [[ "$1" =~ ^[a-z0-9]([a-z0-9.-]{0,38}[a-z0-9])?$ ]] && [[ "$1" != *.onion ]] && [ "${#1}" -ge 2 ]
 }
@@ -183,6 +226,19 @@ valid_port() {
 
 valid_ext_port() {
   [[ "$1" =~ ^[0-9]+$ ]] && [ "$1" -ge 1 ] && [ "$1" -le 65535 ]
+}
+
+check_port_free() {
+  python3 - "$1" <<'PY'
+import socket, sys
+s = socket.socket()
+try:
+    s.bind(("127.0.0.1", int(sys.argv[1])))
+except OSError:
+    sys.exit(1)
+finally:
+    s.close()
+PY
 }
 
 valid_onion_list() {
@@ -384,22 +440,25 @@ if [ "$RESTORED" != "1" ]; then
 
   if [ "$SET_PORTS" != "1" ]; then
     CUSTOM_PORTS="n"
-    ask_yn CUSTOM_PORTS "是否自定义端口（Web / SMTP / POP3 / IMAP / 对外端口）" "n"
+    ask_yn CUSTOM_PORTS "是否自定义端口（Web / SMTP / POP3 / IMAP / Tor SOCKS / 对外端口）" "n"
     if [ "$CUSTOM_PORTS" = "y" ]; then
-      while true; do ask_var WEB_PORT "本机 Web 端口" "8100"; valid_port "$WEB_PORT" && break; echo "端口需为 1024-65535"; done
-      while true; do ask_var SMTP_PORT "本机 SMTP 端口" "2525"; valid_port "$SMTP_PORT" && break; echo "端口需为 1024-65535"; done
-      while true; do ask_var POP3_PORT "本机 POP3 端口" "1110"; valid_port "$POP3_PORT" && break; echo "端口需为 1024-65535"; done
-      while true; do ask_var IMAP_PORT "本机 IMAP 端口" "1143"; valid_port "$IMAP_PORT" && break; echo "端口需为 1024-65535"; done
+      ask_free_port WEB_PORT "本机 Web 端口" "8100" || exit 1
+      ask_free_port SMTP_PORT "本机 SMTP 端口" "2525" || exit 1
+      ask_free_port POP3_PORT "本机 POP3 端口" "1110" || exit 1
+      ask_free_port IMAP_PORT "本机 IMAP 端口" "1143" || exit 1
+      ask_free_port TOR_SOCKS "本机 Tor SOCKS 端口（系统已有 Tor 占用 9050 时请改，如 9060）" "9050" || exit 1
       while true; do ask_var EXT_WEB "隐藏服务对外 Web 端口" "80"; valid_ext_port "$EXT_WEB" && break; echo "端口需为 1-65535"; done
       while true; do ask_var EXT_SMTP "隐藏服务对外 SMTP 端口" "25"; valid_ext_port "$EXT_SMTP" && break; echo "端口需为 1-65535"; done
     fi
   fi
-  for pv in "$WEB_PORT" "$SMTP_PORT" "$POP3_PORT" "$IMAP_PORT"; do
-    if ! valid_port "$pv"; then echo "错误: 本机端口无效: $pv" >&2; exit 2; fi
-  done
   for pv in "$EXT_WEB" "$EXT_SMTP"; do
     if ! valid_ext_port "$pv"; then echo "错误: 对外端口无效: $pv" >&2; exit 2; fi
   done
+  ensure_port_free WEB_PORT "本机 Web"
+  ensure_port_free SMTP_PORT "本机 SMTP"
+  ensure_port_free POP3_PORT "本机 POP3"
+  ensure_port_free IMAP_PORT "本机 IMAP"
+  ensure_port_free TOR_SOCKS "Tor SOCKS"
 
   if [ "$SET_TOR" != "1" ]; then
     TOR_CHOICE="1"
@@ -465,28 +524,6 @@ if [ "$TERMUX" = "1" ] && [ "$NO_BOOT" != "1" ]; then
   fi
   [ "$DO_BOOT" = "y" ] || DO_BOOT="n"
 fi
-
-check_port_free() {
-  python3 - "$1" <<'PY'
-import socket, sys
-s = socket.socket()
-try:
-    s.bind(("127.0.0.1", int(sys.argv[1])))
-except OSError:
-    sys.exit(1)
-finally:
-    s.close()
-PY
-}
-
-for pv in "$WEB_PORT" "$SMTP_PORT" "$POP3_PORT" "$IMAP_PORT" "$TOR_SOCKS"; do
-  if ! check_port_free "$pv"; then
-    echo "错误: 本机端口 127.0.0.1:$pv 已被占用。" >&2
-    echo "      Web/SMTP/POP3/IMAP 可用 --port/--smtp-port/--pop3-port/--imap-port 修改；" >&2
-    echo "      Tor SOCKS 端口可用 --tor-socks-port 修改（例如系统已有 Tor 占用 9050 时改用 9060）。" >&2
-    exit 1
-  fi
-done
 
 # ---------- 写入配置与密钥目录 ----------
 echo "==> 写入配置..."
@@ -653,7 +690,7 @@ echo "----------------------------------------"
 echo " 邮件后缀: @$DOMAIN（已锁定，不可修改）"
 echo " 洋葱地址: $ONION（由隐藏服务密钥决定，不可修改）"
 echo " 管理员:   $ADMIN_USER"
-echo " 本机端口: Web $WEB_PORT / SMTP $SMTP_PORT / POP3 $POP3_PORT / IMAP $IMAP_PORT"
+echo " 本机端口: Web $WEB_PORT / SMTP $SMTP_PORT / POP3 $POP3_PORT / IMAP $IMAP_PORT / Tor SOCKS $TOR_SOCKS"
 echo " 对外端口: Web $EXT_WEB / SMTP $EXT_SMTP"
 echo " 联邦策略: $POLICY"
 echo " 公共目录: $ANN_STATUS"

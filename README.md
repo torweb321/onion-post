@@ -32,7 +32,7 @@ The script asks the following (every prompt has a default — press Enter to acc
 - **Mail short domain suffix** (default `onionpost`; addresses are `user@suffix`; **locked after installation and cannot be changed**)
 - **Station display name** (default “洋葱驿站 / Onion Post”; leave empty to use the default)
 - **Admin username and password** (creates the account and prints 8 recovery codes)
-- Whether to customize ports (defaults: Web `8100`, SMTP `2525`, POP3 `1110`, IMAP `1143`; hidden service external Web `80`, SMTP `25`)
+- Whether to customize ports (defaults: Web `8100`, SMTP `2525`, POP3 `1110`, IMAP `1143`, local Tor SOCKS `9050`; hidden service external Web `80`, SMTP `25`). Occupied ports are detected: interactively the installer asks again for a free port (for example suggests `9060` when system Tor already uses `9050`), non-interactively it exits with a clear error
 - Tor access mode: `Snowflake direct` (default, no PC required) or `LAN bridge`
 - Federation policy: `open` (default) or `allowlist`
 - Whether to automatically announce and join the public node directory (default yes; the first seed directory node is `hjgpdipiedartwqgrzjnwluwieyrvdioaimvds7fdnigajjvw2xy4cid.onion`)
@@ -53,7 +53,7 @@ bash install-termux.sh --skip-deps --no-boot \
   --tor-socks-port 9060 --port 8300 --smtp-port 2700 --pop3-port 1210 --imap-port 1510
 ```
 
-The installer checks that the chosen local Web/SMTP/POP3/IMAP/SOCKS ports are free before writing configuration.
+The installer checks that the chosen local Web/SMTP/POP3/IMAP/SOCKS ports are free before writing configuration; in interactive mode an occupied port triggers a re-prompt (the Tor SOCKS default changes from `9050` to `9060` when `9050` is already in use).
 
 Non-interactive options are supported (see `bash install-termux.sh --help`):
 

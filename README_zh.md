@@ -32,7 +32,7 @@ bash install-termux.sh
 - **邮局短域名后缀**（默认 `onionpost`，用户地址为 `用户名@后缀`；**安装后锁定，不可修改**）
 - **邮局显示名称**（默认“洋葱驿站 / Onion Post”，留空使用默认）
 - **管理员用户名与密码**（自动创建账号并打印 8 个恢复码）
-- 是否自定义端口（默认 Web `8100`、SMTP `2525`、POP3 `1110`、IMAP `1143`，隐藏服务对外 Web `80`、SMTP `25`）
+- 是否自定义端口（默认 Web `8100`、SMTP `2525`、POP3 `1110`、IMAP `1143`、本机 Tor SOCKS `9050`，隐藏服务对外 Web `80`、SMTP `25`）；端口被占用时会检测：交互模式下会提示重新输入空闲端口（例如系统已有 Tor 占用 `9050` 时默认建议 `9060`），非交互模式会报错退出
 - Tor 接入方式：`Snowflake 直连`（默认，无需电脑）或 `局域网网桥`
 - 联邦策略：`open`（默认）或 `allowlist`
 - 是否自动上报并加入公共节点目录（默认加入，第一个种子目录节点为 `hjgpdipiedartwqgrzjnwluwieyrvdioaimvds7fdnigajjvw2xy4cid.onion`）
@@ -53,7 +53,7 @@ bash install-termux.sh --skip-deps --no-boot \
   --tor-socks-port 9060 --port 8300 --smtp-port 2700 --pop3-port 1210 --imap-port 1510
 ```
 
-安装脚本会在写入配置前检查所选 Web/SMTP/POP3/IMAP/SOCKS 端口是否空闲，被占用时会提示换端口。
+安装脚本会在写入配置前检查所选 Web/SMTP/POP3/IMAP/SOCKS 端口是否空闲；交互模式下端口被占用会重新询问（`9050` 被占用时默认建议改为 `9060`）。
 
 支持非交互参数（适合批量/服务器部署，完整参数见 `bash install-termux.sh --help`）：
 

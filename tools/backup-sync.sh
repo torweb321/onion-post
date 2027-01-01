@@ -2,6 +2,7 @@
 # Onion Post 电脑端备份同步：从手机 ADB 拉取 age 加密备份并推送到私有备份仓库
 set -euo pipefail
 
+BASE="$(cd "$(dirname "$0")/.." && pwd)"
 ADB="${ADB:-$(command -v adb 2>/dev/null || true)}"
 if [ -z "$ADB" ] && [ -x "$HOME/Android/platform-tools/adb" ]; then
   ADB="$HOME/Android/platform-tools/adb"
@@ -29,8 +30,21 @@ if [ -z "$AGE_BIN" ] && [ -x "$HOME/.local/bin/age" ]; then
   AGE_BIN="$HOME/.local/bin/age"
 fi
 
+notify_fail() {
+  if [ -f "$BASE/notify.py" ]; then
+    python3 "$BASE/notify.py" --cooldown 1800 "备份同步失败" "$1" >/dev/null 2>&1 || true
+  fi
+}
+
 TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
+cleanup() {
+  rc=$?
+  rm -rf "$TMP"
+  if [ "$rc" -ne 0 ]; then
+    notify_fail "同步脚本异常退出（exit $rc），请检查 backup-sync.log"
+  fi
+}
+trap cleanup EXIT
 ENC="$TMP/onionpost-latest.tar.gz.age"
 
 if ! "$ADB" -s "$DEV" pull "$PHONE_BACKUP" "$ENC" >/dev/null 2>&1; then

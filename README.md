@@ -318,6 +318,19 @@ Administrators can open \`/admin\` (sidebar "Admin"). It has five tabs:
 
 Every admin action checks the admin session and CSRF, and appends an entry to \`admin_audit.log\` (mode 600, rotated by watchdog). The registration toggle is stored in the \`settings\` table and survives restarts.
 
+## Telegram admin alerts
+
+Set these in `config.env` (mode 600; never commit it):
+
+```bash
+TELEGRAM_BOT_TOKEN=...        # from @BotFather
+TELEGRAM_CHAT_ID=...          # private chat or group ID; comma-separate multiple IDs
+TELEGRAM_PROXY=               # empty for direct access, or socks5h://127.0.0.1:9050 on Termux/Tor
+TELEGRAM_ALERTS=1             # set 0 to disable
+```
+
+`notify.py` sends alerts for new user registration, permanent outbound delivery failures, admin logins, repeated login failures/lockouts, admin actions recorded in `admin_audit.log`, health-check restarts, daily backup failures, and backup-sync failures. Test with `python3 notify.py "Test alert" "message"`; `--cooldown <seconds>` suppresses repeated events (used for health and backup failures). Tokens are never written to logs or the repository.
+
 ## Thunderbird setup
 
 - Proxy: SOCKS `127.0.0.1:9050`, SOCKS v5, remote DNS enabled
@@ -330,6 +343,7 @@ Every admin action checks the admin session and CSRF, and appends an entry to \`
 ```
 .
 ├── mail.py              # Main app: webmail + SMTP inbound/outbound queue + federation + seed directory
+├── notify.py            # Telegram admin alerts (stdlib only, direct or SOCKS5)
 ├── mailproto.py         # Minimal POP3 / IMAP implementation
 ├── fedcrypto.py         # Pure-Python Ed25519 (RFC 8032)
 ├── admin_cli.py         # Admin CLI (quotas, queue, retry, autopurge)

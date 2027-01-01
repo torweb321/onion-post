@@ -33,6 +33,7 @@ onion-backups/
 .purgeday
 .backupday
 .backupsynctime
+.notify_state.json
 backup-recipient.txt
 nodes.local.json
 tools/onionpost-adapter/adapter.json

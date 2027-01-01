@@ -21,6 +21,7 @@ import time
 import urllib.parse
 import zipfile
 import fedcrypto
+import notify
 from email.message import EmailMessage
 from email.parser import BytesParser
 from email.policy import default as email_policy
@@ -1323,6 +1324,7 @@ def deliver_pending():
               (attempts, err, failed, time.time() + delay, r["id"]))
             if failed:
                 _dsn_bounce(r, err)
+                notify.notify_admin("外发投递失败", f"收件人 {r['recipient']}，主题 {(r['subject'] or '')[:80]}，原因 {err}")
             continue
         try:
             msgid = r["msgid"] or ""
@@ -1369,6 +1371,7 @@ def deliver_pending():
                   (attempts, err, r["id"]))
                 print(f"[mail] delivery failed permanently {r['recipient']}: {err}", flush=True)
                 _dsn_bounce(r, err)
+                notify.notify_admin("外发投递失败", f"收件人 {r['recipient']}，主题 {(r['subject'] or '')[:80]}，原因 {err}")
             else:
                 delay = RETRY_DELAYS[min(attempts - 1, len(RETRY_DELAYS) - 1)]
                 q("UPDATE messages SET attempts=?, last_err=?, next_try_at=? WHERE id=?",
@@ -1936,6 +1939,7 @@ def audit_log(actor, action, detail=""):
         os.chmod(ADMIN_AUDIT_LOG, 0o600)
     except OSError:
         pass
+    notify.notify_admin("管理员操作", f"{actor} {action}" + (f" {detail}" if detail else ""))
 
 
 def pid_alive(pidfile):
@@ -5007,10 +5011,13 @@ class Handler(BaseHTTPRequestHandler):
         fails = [t for t in LOGIN_FAILS.get(name, []) if now - t < LOGIN_WINDOW]
         LOGIN_FAILS[name] = fails
         if len(fails) >= LOGIN_MAX_FAILS:
+            notify.notify_admin("登录失败过多", f"用户 {name} 从 {self.client_address[0]} 多次登录失败，已暂时锁定", cooldown=600)
             return self.page_login(t("尝试太多次，请稍后再试"), name)
         ok, active = pw_matches(name, pw)
         if ok and active:
             LOGIN_FAILS.pop(name, None)
+            if name in admins():
+                notify.notify_admin("管理员登录", f"管理员 {name} 从 {self.client_address[0]} 登录")
             return self.see_other("/inbox",
                                   f"mail_session={make_session(name)}; Path=/; "
                                   f"Max-Age={TTL}; HttpOnly; SameSite=Lax")
@@ -5046,6 +5053,7 @@ class Handler(BaseHTTPRequestHandler):
         codes = gen_recovery_codes()
         save_recovery_codes(name, codes)
         print(f"[mail] 新用户注册: {name}", flush=True)
+        notify.notify_admin("新用户注册", f"用户名 {name}，域名 @{DOMAIN}，来源 {self.client_address[0]}")
         body = ('<p class="muted">' + html.escape(t("账号已创建。请立即离线保存以下 8 个恢复码，它们不会再次显示；每个恢复码只能使用一次。")) + '</p><ul class="msg">' +
                 "".join(f'<li><code>{html.escape(c)}</code></li>' for c in codes) +
                 f'</ul><p><a href="/inbox">{html.escape(t("进入邮箱"))}</a></p>')

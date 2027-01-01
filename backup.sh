@@ -26,7 +26,7 @@ fi
 ITEMS=()
 for x in attachments hs session.key relays.json peers.json config.env admin.txt fed \
          torrc torrc.snowflake.bak torrc.lanbridge.bak \
-         mail.py mailproto.py fedcrypto.py admin_cli.py \
+         mail.py mailproto.py fedcrypto.py admin_cli.py notify.py \
          start.sh watchdog.sh netmode.sh backup.sh restore.sh install-termux.sh; do
   [ -e "$BASE/$x" ] && ITEMS+=("$x")
 done

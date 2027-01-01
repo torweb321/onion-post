@@ -318,6 +318,19 @@ curl -s http://127.0.0.1:8100/_health
 
 所有管理操作都会校验管理员会话与 CSRF，并写入 \`admin_audit.log\`（权限 600，由 watchdog 自动轮转）。注册开关保存在数据库 \`settings\` 表，重启后仍生效。
 
+## Telegram 管理员告警
+
+在 `config.env` 中配置（权限 600，不要提交到仓库）：
+
+```bash
+TELEGRAM_BOT_TOKEN=...        # @BotFather 获取
+TELEGRAM_CHAT_ID=...          # 私聊或群组 ID，多个用逗号分隔
+TELEGRAM_PROXY=               # 直连留空；Termux/Tor 环境填 socks5h://127.0.0.1:9050
+TELEGRAM_ALERTS=1             # 设为 0 可关闭
+```
+
+`notify.py` 会在以下事件发送告警：新用户注册、外发邮件永久投递失败、管理员登录、登录失败次数过多/锁定、写入 `admin_audit.log` 的管理员操作、健康检查失败重启、每日备份失败、备份同步失败。可用 `python3 notify.py "测试告警" "内容"` 测试；`--cooldown <秒>` 用于抑制健康检查/备份失败的重复告警。token 不会写入日志或仓库。
+
 ## Thunderbird 配置
 
 - 代理：SOCKS `127.0.0.1:9050`，SOCKS v5，开启远程 DNS
@@ -330,6 +343,7 @@ curl -s http://127.0.0.1:8100/_health
 ```
 .
 ├── mail.py              # 主程序：Web 邮箱 + SMTP 入站/出站队列 + 联邦 + 种子目录
+├── notify.py            # Telegram 管理员告警（纯标准库，支持直连/SOCKS5）
 ├── mailproto.py         # POP3 / IMAP 精简实现
 ├── fedcrypto.py         # 纯 Python Ed25519（RFC 8032）
 ├── admin_cli.py         # 管理命令行（配额、队列、重试、自动清理）

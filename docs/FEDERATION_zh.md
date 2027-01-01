@@ -97,8 +97,10 @@
 - 仓库根目录的 `nodes.json` 是种子目录的公开镜像，格式与 `GET /federation/nodes` 一致（只含节点公开元数据：显示名、域名、洋葱地址、`key_id`、`fed_key`、SMTP 端口、策略、校验时间、状态，不含任何用户、邮件或私钥信息）。
 - 同步脚本：`bash sync-directory.sh`（可选 `--out FILE`、`--push`）：
   - 经本机 Tor SOCKS 拉取种子节点的 `/federation/nodes`，校验结构并规范化为 `nodes.json`；
+  - 节点列表无变化时（忽略 `updated`/`verified_at` 等时间字段）不重写文件、不产生提交；
   - 加 `--push` 时在仓库内 `git add nodes.json`，有变化则自动提交并 `git push`；
-  - 可用环境变量 `SEED_ONION`、`TOR_SOCKS_HOST`、`TOR_SOCKS_PORT` 覆盖默认种子与 SOCKS 地址。
+  - 可用环境变量 `SEED_ONION`、`TOR_SOCKS_HOST`、`TOR_SOCKS_PORT` 覆盖默认种子与 SOCKS 地址；
+  - 安装脚本的 `--push-github` 参数会在安装/续报完成后自动调用 `sync-directory.sh --push`（仅适合带仓库和 GitHub 凭据的同步机）；同步机可再用 cron/定时任务每 10 分钟执行一次，实现新节点上报后自动收录到 GitHub。
 - 节点从种子目录下架后，下次同步 `nodes.json` 会自动移除；GitHub 镜像仅用于公开展示、人工查看和备用引导源，节点同步仍以种子节点接口为准。
 
 ## 3. 邮件格式与签名

@@ -43,6 +43,8 @@ bash install-termux.sh
 
 **不可修改项**：邮件后缀（首次启动写入 `fed/domain.lock`，之后配置不一致会拒绝启动）、`.onion` 地址（由 `hs/` 隐藏服务密钥决定，重装/升级不会重新生成）。重跑安装脚本会检测到已安装，只确保服务运行并续报目录，不会覆盖配置与密钥。
 
+在同时拥有本 git 仓库、GitHub 远程和 git 凭据的机器上（比如你自己的电脑），可以加 `--push-github` 参数：安装/续报完成后自动执行 `sync-directory.sh --push`，一步把新节点同步收录到 GitHub 的 `nodes.json`。普通节点不需要 GitHub 凭据，只需要上报到种子目录。
+
 支持非交互参数（适合批量/服务器部署，完整参数见 `bash install-termux.sh --help`）：
 
 ```bash
@@ -165,7 +167,13 @@ bash sync-directory.sh --push
 SEED_ONION=<种子洋葱地址> TOR_SOCKS_PORT=9050 bash sync-directory.sh --out nodes.json
 ```
 
-可以把 `sync-directory.sh --push` 放进 cron/定时任务，定期把最新节点列表同步到 GitHub 仓库。
+要让新节点自动出现在 GitHub 上，可以在有 Tor 和 git 凭据的机器上定时执行 `sync-directory.sh --push`，例如：
+
+```cron
+*/10 * * * * cd /home/guoyan/onion-mail && flock -n /tmp/onionpost-sync.lock bash sync-directory.sh --push >> /home/guoyan/onion-mail/sync-directory.log 2>&1
+```
+
+节点列表没有变化时（忽略时间戳）脚本不会重写/提交 `nodes.json`，因此定时运行不会产生空提交；新节点上报到种子目录后会在下一次运行自动收录。
 
 ## 备份与恢复
 

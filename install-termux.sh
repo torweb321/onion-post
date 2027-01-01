@@ -17,6 +17,7 @@
 #   --no-auto-peers           不自动同步目录节点
 #   --no-boot                 不配置 Termux:Boot 自启
 #   --restore <backup.tar.gz> 从备份恢复（保留备份中的身份与密钥）
+#   --push-github             安装/续报后自动执行 sync-directory.sh --push 更新 GitHub 节点目录
 #   --skip-deps               跳过 pkg 依赖安装
 set -u
 
@@ -46,6 +47,7 @@ SEED="$SEED_DEFAULT"
 ANNOUNCE=1
 AUTO_PEERS=1
 RESTORE_PATH=""
+PUSH_GITHUB=0
 ANN_WAIT="${ANNOUNCE_WAIT:-180}"
 
 SET_DOMAIN=0
@@ -95,6 +97,7 @@ while [ "$#" -gt 0 ]; do
     --no-announce) ANNOUNCE=0; SET_ANNOUNCE=1; shift ;;
     --no-auto-peers) AUTO_PEERS=0; SET_AUTO_PEERS=1; shift ;;
     --restore) need_val "$@"; RESTORE_PATH="$2"; shift 2 ;;
+    --push-github) PUSH_GITHUB=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "未知参数: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -203,6 +206,27 @@ wait_health() {
   return 1
 }
 
+push_github_mirror() {
+  if [ ! -f "$BASE/sync-directory.sh" ]; then
+    echo "    未找到 sync-directory.sh，跳过 GitHub 同步" >&2
+    return 0
+  fi
+  if ! command -v git >/dev/null 2>&1; then
+    echo "    未找到 git，跳过 GitHub 同步" >&2
+    return 0
+  fi
+  if [ ! -d "$BASE/.git" ]; then
+    echo "    当前目录不是 git 仓库，跳过 GitHub 同步（可在仓库目录执行 bash sync-directory.sh --push）" >&2
+    return 0
+  fi
+  echo "==> 同步节点目录到 GitHub..."
+  if bash "$BASE/sync-directory.sh" --push; then
+    echo "    已同步到 GitHub 仓库"
+  else
+    echo "    GitHub 同步失败（可稍后运行 bash sync-directory.sh --push）" >&2
+  fi
+}
+
 do_announce() {
   local seed_list="$1" wait_s="$2" deadline out ok=0
   [ -z "$seed_list" ] && return 1
@@ -251,6 +275,9 @@ if [ -f "$BASE/config.env" ] || [ -f "$BASE/fed/domain.lock" ]; then
     else
       echo "    上报暂未成功，后台 worker 会继续自动重试"
     fi
+  fi
+  if [ "$PUSH_GITHUB" = "1" ]; then
+    push_github_mirror
   fi
   exit 0
 fi
@@ -588,6 +615,10 @@ if [ "$ANNOUNCE" = "1" ] && [ -n "$SEED" ]; then
   else
     ANN_STATUS="暂未上报成功，后台 worker 会每 10 分钟自动重试"
   fi
+fi
+
+if [ "$PUSH_GITHUB" = "1" ]; then
+  push_github_mirror
 fi
 
 # ---------- 完成提示 ----------

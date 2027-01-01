@@ -43,6 +43,8 @@ When finished, the installer generates the `.onion` hidden service address, Ed25
 
 **Immutable items**: the mail suffix (written to `fed/domain.lock` on first start; mismatched configuration refuses to start) and the `.onion` address (derived from the `hs/` hidden service keys; reinstall/upgrade never regenerates it). Re-running the installer detects an existing installation and only ensures services are running and refreshes the directory announcement — it never overwrites configuration or keys.
 
+On a machine that also has this git repository with a GitHub remote and git credentials (for example your own PC), pass `--push-github` to run `sync-directory.sh --push` right after installation/announcement, updating the GitHub `nodes.json` mirror in one step. Ordinary nodes do not need GitHub credentials — they only announce to the seed directory.
+
 Non-interactive options are supported (see `bash install-termux.sh --help`):
 
 ```bash
@@ -165,7 +167,13 @@ bash sync-directory.sh --push
 SEED_ONION=<seed-onion> TOR_SOCKS_PORT=9050 bash sync-directory.sh --out nodes.json
 ```
 
-You can run `sync-directory.sh --push` from cron or a scheduled task to keep the GitHub mirror up to date.
+To make new nodes appear on GitHub automatically, run `sync-directory.sh --push` periodically from cron or a scheduled task on a machine with Tor and git credentials, for example:
+
+```cron
+*/10 * * * * cd /home/guoyan/onion-mail && flock -n /tmp/onionpost-sync.lock bash sync-directory.sh --push >> /home/guoyan/onion-mail/sync-directory.log 2>&1
+```
+
+The script skips rewriting/committing `nodes.json` when the node list has not changed (ignoring timestamps), so scheduled runs do not create empty commits. New nodes announced to the seed directory are picked up automatically on the next run.
 
 ## Backup and restore
 

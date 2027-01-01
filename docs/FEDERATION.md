@@ -97,8 +97,10 @@ Onion Post Federation Protocol v1 lets multiple Onion Post nodes exchange mail o
 - `nodes.json` in the repository root is a public mirror of the seed directory, using the same format as `GET /federation/nodes` (public node metadata only: display name, domain, onion address, `key_id`, `fed_key`, SMTP port, policy, verification time, status — no users, mail or private keys).
 - Sync script: `bash sync-directory.sh` (optional `--out FILE`, `--push`):
   - fetches the seed node's `/federation/nodes` through the local Tor SOCKS proxy, validates the structure and normalizes it into `nodes.json`;
+  - when the node list is unchanged (ignoring timestamps such as `updated`/`verified_at`), the file is not rewritten and no commit is created;
   - with `--push`, runs `git add nodes.json` and, if changed, commits and pushes automatically;
-  - environment variables `SEED_ONION`, `TOR_SOCKS_HOST`, `TOR_SOCKS_PORT` override the default seed and SOCKS address.
+  - environment variables `SEED_ONION`, `TOR_SOCKS_HOST`, `TOR_SOCKS_PORT` override the default seed and SOCKS address;
+  - the installer's `--push-github` flag invokes `sync-directory.sh --push` automatically after installation/announcement (intended for a sync machine with the repository and GitHub credentials); schedule it with cron/systemd every 10 minutes so newly announced nodes are included in the GitHub mirror automatically.
 - When a node is removed from the seed directory, the next sync removes it from `nodes.json`; the GitHub mirror is for public display, manual inspection and as a fallback bootstrap source — live node sync still uses the seed node API.
 
 ## 3. Message format and signatures

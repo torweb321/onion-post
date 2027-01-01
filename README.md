@@ -11,6 +11,7 @@ A self-hosted anonymous mail system running over Tor Hidden Services: pure Pytho
 - Also available from the PC node while it is online: http://lm4iefzms6bqr5kembc4s3yebick453m4eoo22k2qd4w2i7gu3edprqd.onion/site/
 - **Onion root (user home page)**: on an onion node, unauthenticated visitors to `/` see a simple user-facing home page with prominent Create account/Log in buttons linking to `/register` and `/login`, plus a secondary link to the project site at `/site/`; the page is bilingual and renders without JavaScript. Logged-in users still go to `/inbox`.
 - `/site/` keeps the full project website and self-hosting guide; any node running the current mail.py with the site/ directory serves the same static mirror at `/site/`; localhost or non-onion Host requests to `/` still redirect to the login page.
+- The website ships static Chinese (`index.html`) and English (`index_en.html`) pages, so language switching and the node directory work with JavaScript disabled; mailbox UI icons use CSS/PNG instead of SVG.
 
 
 ## Features

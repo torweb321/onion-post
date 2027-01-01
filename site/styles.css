@@ -114,6 +114,9 @@ button { font: inherit; }
 }
 .nav-links .nav-github:hover { border-color: var(--acc); color: var(--acc); }
 .lang-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   appearance: none;
   border: 1px solid var(--line);
   background: rgba(17, 26, 48, .55);
@@ -124,6 +127,7 @@ button { font: inherit; }
   font-size: .75rem;
   letter-spacing: .04em;
   cursor: pointer;
+  text-decoration: none;
   transition: border-color .18s ease, color .18s ease;
 }
 .lang-btn:hover { border-color: var(--amber); color: var(--amber); }

@@ -6,6 +6,7 @@ on:
     paths:
       - "site/**"
       - "nodes.json"
+      - "tools/build_site.py"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -28,8 +29,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Sync public node directory into site
-        run: cp nodes.json site/nodes.json
+      - name: Build static site pages and node directory
+        run: python3 tools/build_site.py
 
       - name: Configure Pages
         uses: actions/configure-pages@v5

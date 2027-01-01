@@ -10,14 +10,29 @@ body{margin:0;padding:0;color:var(--fg);font-family:ui-monospace,"DejaVu Sans Mo
   font-size:14px;line-height:1.65;letter-spacing:.3px;
   background:var(--bg);
   background-image:repeating-linear-gradient(0deg,var(--bg2) 0 3px,var(--bg) 3px 6px)}
-img,svg{image-rendering:pixelated}
-.pxi{display:block;width:18px;height:18px;margin:0 auto 2px;fill:currentColor;
-  shape-rendering:crispEdges;flex:none}
+img{image-rendering:pixelated}
+.pxi{display:block;width:18px;height:18px;margin:0 auto 2px;flex:none;
+  background-color:currentColor;
+  -webkit-mask-image:var(--px);mask-image:var(--px);
+  -webkit-mask-size:100% 100%;mask-size:100% 100%;
+  -webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;
+  image-rendering:pixelated}
+.px-menu{--px:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAGUlEQVR42mP4//8/Az4MY+ACDAxDyQScGABPtdEvsNOZCwAAAABJRU5ErkJggg==)}
+.px-search{--px:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAJ0lEQVR42mP4//8/w39MwADDDOgCSBqoqICgG9B14lWAoQibAhRFABEC0y0piYgWAAAAAElFTkSuQmCC)}
+.px-close{--px:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAJ0lEQVR42mP4DwEMODCCgU0SRDPgUARnY9OFYhpJCvBagdeReL0JACPFzzE4lGm/AAAAAElFTkSuQmCC)}
+.px-inbox{--px:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAJUlEQVR42mP4//8/Az4MY+ACKArQdWNV8B+NTZoJeN1A0Bc4MQB0ntMtvR5kgwAAAABJRU5ErkJggg==)}
+.px-sent{--px:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAIklEQVR42mP4//8/Az6MLvCfGAX/iVHwnxgF/ykygXhfAAAE1s8x+IfU6QAAAABJRU5ErkJggg==)}
+.px-drafts{--px:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAKUlEQVR42mP4//8/Aw4MBngl/xOSBPHxSqIrwGoyXklsChiwKcDnGwYA2SvTLbF1KqsAAAAASUVORK5CYII=)}
+.px-more{--px:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAHElEQVR42mP4//8/Az7MQDUF/5EEUdhEK6ChIwEDn8U7iuKqFQAAAABJRU5ErkJggg==)}
+.px-compose{--px:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAKUlEQVR42mP4//8/Aw4MBngl/xOSBPHxSqIrwGoyXklsChiwKcDnGwYA2SvTLbF1KqsAAAAASUVORK5CYII=)}
+.px-star{--px:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAKElEQVR42mP4//8/AxKGAbgYAzEK8AJ0nRjyDHgUMZCkAJeVGL7AwABn8d0jGCwcGwAAAABJRU5ErkJggg==)}
+.px-star_e{--px:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAKElEQVR42mP4//8/AxKGAbgYAzEKMASRFePSCeej68BgE62AKCuwYgDxE9MtNxDuewAAAABJRU5ErkJggg==)}
+.px-onion{--px:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAKUlEQVR42mP4//8/AxKGAbgYNkkURbgk4YqIUvAfjxX/iVJAlBtwehMAq8nlGyobL44AAAAASUVORK5CYII=)}
 .icon .pxi{width:15px;height:15px;margin:0}
 .fab .pxi{width:14px;height:14px;margin:0}
 /* 星标：列表里的小星 / 详页按钮（未标=空心灰，已标=实心琥珀） */
 .pxi-in{display:inline-block;width:11px;height:11px;margin:0 0 0 4px;
-  vertical-align:-1px;fill:var(--acc2)}
+  vertical-align:-1px;color:var(--acc2)}
 .star .pxi{width:18px;height:18px;margin:0}
 .star:not(.on){color:var(--dim)}
 .star.on{color:var(--acc2);border-color:var(--acc2)}

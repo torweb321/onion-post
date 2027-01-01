@@ -11,6 +11,7 @@
 - 电脑节点在线时也可访问：http://lm4iefzms6bqr5kembc4s3yebick453m4eoo22k2qd4w2i7gu3edprqd.onion/site/
 - **洋葱节点根路径（用户主页）**：未登录用户打开 `/` 会看到面向普通用户的简洁主页，突出“注册账号 / 登录邮箱”按钮（分别跳转到 `/register` 和 `/login`），并保留“了解项目”链接跳转到 `/site/`；主页支持中英文，禁用 JavaScript 也能正常显示。已登录用户打开 `/` 仍进入 `/inbox`。
 - `/site/` 保留完整的项目官网与自建说明，任何运行新版 mail.py 且目录中带有 site/ 的节点都会在 `/site/` 提供同一份官网镜像；本地或非洋葱 Host 访问 `/` 仍跳转到登录页。
+- 官网提供静态中文页 `index.html` 和英文页 `index_en.html`，语言切换与节点目录在禁用 JavaScript 时也能正常使用；邮箱内部界面的图标使用 CSS/PNG 实现，不依赖 SVG。
 
 
 ## 功能特性

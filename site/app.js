@@ -280,6 +280,7 @@
       const q = new URLSearchParams(window.location.search).get("lang");
       if (q === "zh" || q === "en") return q;
     } catch (e) {}
+    if (document.documentElement.dataset.lang === "en") return "en";
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved === "zh" || saved === "en") return saved;
@@ -309,6 +310,7 @@
     if (langBtn) {
       langBtn.textContent = currentLang === "zh" ? "EN" : "中文";
       langBtn.setAttribute("aria-label", currentLang === "zh" ? "Switch to English" : "切换到中文");
+      langBtn.setAttribute("href", currentLang === "zh" ? "index_en.html" : "index.html");
     }
     const guide = $("#install-guide-link");
     if (guide) {
@@ -474,10 +476,17 @@
   function setupInteractions() {
     const langBtn = $("#lang-btn");
     if (langBtn) {
-      langBtn.addEventListener("click", () => {
+      langBtn.addEventListener("click", (e) => {
+        e.preventDefault();
         const next = currentLang === "zh" ? "en" : "zh";
         try { localStorage.setItem(STORAGE_KEY, next); } catch (e) {}
         applyLang(next);
+        try {
+          const target = next === "zh" ? "index.html" : "index_en.html";
+          if (location.pathname.split("/").pop() !== target) {
+            history.replaceState(null, "", target + location.search + location.hash);
+          }
+        } catch (e) {}
       });
     }
 

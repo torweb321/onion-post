@@ -108,6 +108,9 @@ print(f"已写入 {len(nodes)} 个节点 -> {out}")
 PY
 if [ "$OUT" = "$BASE/nodes.json" ] && [ -d "$BASE/site" ]; then
   cp "$OUT" "$BASE/site/nodes.json"
+  if [ -f "$BASE/tools/build_site.py" ]; then
+    python3 "$BASE/tools/build_site.py"
+  fi
 fi
 if [ "$PUSH" = "1" ]; then
   cd "$BASE"
@@ -118,6 +121,12 @@ if [ "$PUSH" = "1" ]; then
   git add nodes.json
   if [ -f site/nodes.json ]; then
     git add site/nodes.json
+  fi
+  if [ -f site/index.html ]; then
+    git add site/index.html
+  fi
+  if [ -f site/index_en.html ]; then
+    git add site/index_en.html
   fi
   if git diff --cached --quiet; then
     echo "nodes.json 无变化，无需提交"

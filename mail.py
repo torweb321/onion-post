@@ -65,7 +65,7 @@ RELAYS_FILE = os.path.join(BASE, "relays.json")
 PEERS_FILE = os.path.join(BASE, "peers.json")
 STATIC_DIR = os.path.join(BASE, "static")
 SITE_DIR = os.path.join(BASE, "site")
-SITE_FILES = {"index.html", "styles.css", "app.js", "nodes.json"}
+SITE_FILES = {"index.html", "index_en.html", "styles.css", "app.js", "nodes.json"}
 
 
 def _asset_version():
@@ -2166,7 +2166,7 @@ def chal_ok(given, key):
         hmac.new(skey(), given.encode(), hashlib.sha256).hexdigest(), key or "")
 
 
-# ---- 8x8 像素图标（纯内联 SVG，不产生任何外部请求）----
+# ---- 8x8 像素图标（CSS PNG mask，不产生任何外部请求，兼容 Tor Browser Safest）----
 PIXEL = {
     "menu":    ["........", ".######.", "........", ".######.",
                 "........", ".######.", "........", "........"],
@@ -2194,24 +2194,10 @@ PIXEL = {
 
 
 def px(name, cls="pxi"):
-    """把 8x8 点阵压成一条 path，比一堆 <rect> 省一半以上字节。"""
-    rows = PIXEL.get(name)
-    if not rows:
+    """输出 CSS mask 图标占位元素；图案定义在 static/app.css 的 .px-* 规则中。"""
+    if name not in PIXEL:
         return ""
-    d = []
-    for y, row in enumerate(rows):
-        x = 0
-        while x < 8:
-            if row[x] == "#":
-                x2 = x
-                while x2 < 8 and row[x2] == "#":
-                    x2 += 1
-                d.append(f"M{x} {y}h{x2 - x}v1h-{x2 - x}z")
-                x = x2
-            else:
-                x += 1
-    return (f'<svg class="{cls}" viewBox="0 0 8 8" aria-hidden="true" '
-            f'shape-rendering="crispEdges"><path d="{"".join(d)}"/></svg>')
+    return f'<span class="{cls} px-{name}" aria-hidden="true"></span>'
 
 
 def layout(title, body, user=None, bodycls=""):
@@ -2606,6 +2592,92 @@ html[lang="en"] .hero h1 { font-size: clamp(2.2rem, 4.2vw, 3.35rem); letter-spac
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 """
+
+
+_SITE_NODE_LABELS = {
+    "zh": {"seed": "种子节点", "peer": "联邦节点", "online": "在线", "unreachable": "不可达",
+           "onion": "洋葱地址", "key": "公钥指纹", "policy": "策略",
+           "allowlist": "白名单", "open": "开放", "updated": "更新时间",
+           "empty": "目录中还没有节点"},
+    "en": {"seed": "Seed node", "peer": "Peer node", "online": "Online", "unreachable": "Unreachable",
+           "onion": "Onion address", "key": "Key ID", "policy": "Policy",
+           "allowlist": "Allowlist", "open": "Open", "updated": "Updated",
+           "empty": "No nodes in the directory yet"},
+}
+
+
+def _site_node_card(node, lang):
+    labels = _SITE_NODE_LABELS[lang]
+    esc = lambda v: html.escape(str(v), quote=True)
+    name = node.get("name") or node.get("domain") or "node"
+    domain = node.get("domain") or ""
+    onion = node.get("onion") or ""
+    seed = bool(node.get("seed"))
+    online = not node.get("status") or node.get("status") == "ok"
+    title = f"<strong>{esc(name)}</strong>"
+    if domain:
+        title += f'<span class="node-domain">@{esc(domain)}</span>'
+    rows = [f'<span class="node-k">{esc(labels["onion"])}</span><span class="node-v">{esc(onion)}</span>']
+    if node.get("key_id"):
+        rows.append(f'<span class="node-k">{esc(labels["key"])}</span><span class="node-v">{esc(node["key_id"])}</span>')
+    if node.get("smtp_port"):
+        rows.append(f'<span class="node-k">SMTP</span><span class="node-v">{esc(node["smtp_port"])}</span>')
+    if node.get("policy"):
+        policy = labels["allowlist"] if node.get("policy") == "allowlist" else labels["open"]
+        rows.append(f'<span class="node-k">{esc(labels["policy"])}</span><span class="node-v">{esc(policy)}</span>')
+    return (
+        '<article class="node-card">'
+        '<div class="node-head">'
+        f'<div class="node-title">{title}</div>'
+        '<div class="node-badges">'
+        f'<span class="node-badge {"seed" if seed else "peer"}">{esc(labels["seed"] if seed else labels["peer"])}</span>'
+        f'<span class="node-badge"><span class="status-dot{" offline" if not online else ""}"></span>{esc(labels["online"] if online else labels["unreachable"])}</span>'
+        '</div></div>'
+        f'<div class="node-rows">{"".join(rows)}</div>'
+        '</article>'
+    )
+
+
+def _site_nodes_payload():
+    if FED_DIRECTORY:
+        return {"nodes": fed_directory_nodes(), "updated": time.time()}
+    for p in (os.path.join(SITE_DIR, "nodes.json"), os.path.join(BASE, "nodes.json")):
+        try:
+            with open(p, encoding="utf-8") as fh:
+                d = json.load(fh)
+            if isinstance(d, dict):
+                return d
+        except Exception:
+            pass
+    return None
+
+
+def _inject_site_nodes(text, lang):
+    payload = _site_nodes_payload()
+    if payload is None:
+        return text
+    nodes = payload.get("nodes") if isinstance(payload.get("nodes"), list) else []
+    labels = _SITE_NODE_LABELS[lang]
+    if nodes:
+        cards = "\n          ".join(_site_node_card(n, lang) for n in nodes if isinstance(n, dict))
+    else:
+        cards = f'<p class="nodes-status">{html.escape(labels["empty"])}</p>'
+    pattern = r"<!-- NODES_START -->.*?<!-- NODES_END -->"
+    if re.search(pattern, text, re.S):
+        replacement = "<!-- NODES_START -->\n          " + cards + "\n          <!-- NODES_END -->"
+        text = re.sub(pattern, lambda _m: replacement, text, count=1, flags=re.S)
+    text = re.sub(r'(<span class="stat-num" id="stat-nodes">)\d+(</span>)',
+                  lambda m: m.group(1) + str(len(nodes)) + m.group(2), text, count=1)
+    updated = payload.get("updated")
+    if updated:
+        try:
+            when = time.strftime("%Y/%m/%d %H:%M", time.localtime(float(updated)))
+        except Exception:
+            when = str(updated)
+        label = labels["updated"] + " · " + when
+        text = re.sub(r'(<span id="nodes-updated" class="muted">).*?(</span>)',
+                      lambda m: m.group(1) + html.escape(label) + m.group(2), text, count=1, flags=re.S)
+    return text
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -3603,8 +3675,11 @@ class Handler(BaseHTTPRequestHandler):
                 data = fh.read()
         except OSError:
             return self.send(layout("404", "<p class='muted'>" + t("未找到") + "</p>"), 404)
-        if rel == "index.html":
-            data = data.replace(b" data-onion-auth hidden", b" data-onion-auth")
+        if rel in ("index.html", "index_en.html"):
+            text = data.decode("utf-8")
+            text = text.replace(" data-onion-auth hidden", " data-onion-auth")
+            text = _inject_site_nodes(text, "en" if rel == "index_en.html" else "zh")
+            data = text.encode("utf-8")
         if root:
             data = data.replace(b'href="styles.css"', b'href="/site/styles.css"')
             data = data.replace(b'src="app.js"', b'src="/site/app.js"')

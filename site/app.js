@@ -431,9 +431,13 @@
     }
   }
 
+  const SCRIPT_BASE = document.currentScript && document.currentScript.src
+    ? new URL(".", document.currentScript.src)
+    : new URL("./", location.href);
+
   async function loadNodes() {
     try {
-      const res = await fetch("nodes.json", { cache: "no-store" });
+      const res = await fetch(new URL("nodes.json", SCRIPT_BASE), { cache: "no-store" });
       if (!res.ok) throw new Error("HTTP " + res.status);
       nodeData = await res.json();
       nodeError = false;

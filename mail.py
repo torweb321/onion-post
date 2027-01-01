@@ -2398,7 +2398,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.see_other("/inbox")
             host = (self.headers.get("Host") or "").split(":")[0].strip().lower().rstrip(".")
             if host.endswith(".onion") and os.path.exists(os.path.join(SITE_DIR, "index.html")):
-                return self.page_site("")
+                return self.page_site("", root=True)
             return self.see_other("/login")
         if path in ("/.well-known/onionpost.json", "/federation.json"):
             return self.page_federation_json()
@@ -3079,7 +3079,7 @@ class Handler(BaseHTTPRequestHandler):
         body = msg_html + extra + self._admin_tabs(tab) + content
         return self.send(layout(t("管理"), body, u))
 
-    def page_site(self, rel):
+    def page_site(self, rel, root=False):
         rel = urllib.parse.unquote(rel or "").strip("/")
         if not rel:
             rel = "index.html"
@@ -3101,6 +3101,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(layout("404", "<p class='muted'>" + t("未找到") + "</p>"), 404)
         if rel == "index.html":
             data = data.replace(b" data-onion-auth hidden", b" data-onion-auth")
+        if root:
+            data = data.replace(b'href="styles.css"', b'href="/site/styles.css"')
+            data = data.replace(b'src="app.js"', b'src="/site/app.js"')
+            data = data.replace(b'href="nodes.json"', b'href="/site/nodes.json"')
         ctypes = {"index.html": "text/html; charset=utf-8",
                   "styles.css": "text/css; charset=utf-8",
                   "app.js": "application/javascript; charset=utf-8",

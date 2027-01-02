@@ -1340,6 +1340,13 @@ def deliver_pending():
     rows = q("SELECT * FROM messages WHERE ext=1 AND delivered=0 AND failed=0 "
              "AND attempts<? AND next_try_at<=?", (MAX_TRIES, time.time()))
     for r in rows:
+        if pgp_only_enabled() and (int(r["enc"] or 0) != 1 or not is_pgp_armored(r["body"])):
+            attempts = int(r["attempts"] or 0) + 1
+            err = "pgp-only mode: plaintext outbound blocked"
+            q("UPDATE messages SET attempts=?, last_err=?, failed=1, next_try_at=? WHERE id=?",
+              (attempts, err, time.time(), r["id"]))
+            print(f"[mail] queued plaintext message {r['id']} blocked in PGP-only mode", flush=True)
+            continue
         dom = (r["recipient"].rpartition("@")[2] or "").lower()
         rel = relay_for(dom)
         if not rel:

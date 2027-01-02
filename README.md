@@ -380,6 +380,8 @@ Runtime files generated at install time (all git-ignored): `mail.db`, `session.k
 
 - All mail and key material stays on the local machine; the hidden service exposes only Web (80), SMTP (25), POP3 (110), IMAP (143), and the services listen on `127.0.0.1`.
 - PGP private keys live only in the user's browser `localStorage`; they are never uploaded or transferred across nodes. Servers store only public keys.
+- Admins can enable **PGP-only storage mode** to reject plaintext web/SMTP/queued mail, attachments, drafts and one-time notes; only inline ASCII-armored PGP bodies are stored. External PGP clients can send via SMTP or paste armored ciphertext into web compose (subjects/metadata stay plaintext; PGP/MIME is not supported).
+- Pages use a strict Content-Security-Policy (`script-src 'self'`, `style-src 'self'`, no inline scripts/styles) and ship `static/manifest.sha256` for asset integrity checks.
 - Inbound federation mail requires a valid signature (unsigned mail from known peers is rejected), with idempotent deduplication and per-origin rate limiting; `allowlist` mode only accepts registered peers.
 - The public node directory contains only public node metadata; nodes can opt out (`--no-announce` or `FED_ANNOUNCE=0`).
 - This project is not a general-purpose MTA and does not implement DMARC/SPF/DKIM; outbound mail to legacy public mail services may be rejected by their policies.

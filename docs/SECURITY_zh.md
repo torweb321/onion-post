@@ -13,6 +13,7 @@
 - 洋葱驿站**默认不是端到端加密**。邮件保存在节点数据库中，节点运营者可以读取。
 - 敏感内容请使用 PGP，并通过带外方式核对公钥指纹。
 - 浏览器 PGP 只是便利功能，不能对抗恶意节点：私钥虽然在浏览器 localStorage 中，但页面 JavaScript 由节点提供；节点被入侵、页面被注入脚本或浏览器被控制时，私钥和明文仍可能泄露。高风险场景请使用外部 PGP 客户端并在本地保存私钥。
+- 管理员可以开启**仅存 PGP 密文模式**：拒绝明文网页发送、明文 SMTP 入站、明文附件、明文草稿、一次性便签和欢迎邮件，并拦截队列中的明文外发邮件；接受的邮件必须是 `enc=1` 且正文为内联 ASCII-armored PGP。外部 PGP 客户端可通过 SMTP 发送内联加密文本，或把加密文本粘贴到网页写邮件中。主题和邮件元数据仍是明文，不支持 PGP/MIME，开启前已存储的明文邮件不会被追溯加密。
 - 应用会发送严格的 Content-Security-Policy（`script-src 'self'`、`style-src 'self'`、无内联脚本/样式、`object-src 'none'`、`base-uri 'none'`、`frame-ancestors 'none'`）、`X-Content-Type-Options`、`Referrer-Policy` 和 `X-Frame-Options` 响应头，不加载第三方脚本，并提供 `static/manifest.sha256` 校验静态资源（可用 `tools/static_manifest.py --sign KEYID` 生成 GPG 分离签名）。CSP 只是纵深防御，不能替代对节点的信任或可复现构建/签名发布。
 - 密码哈希使用内存硬的 scrypt（`N=32768, r=8, p=1`，32 字节输出）和每用户随机盐。旧的 PBKDF2-HMAC-SHA256 哈希仍可验证，并在成功登录后自动升级。
 - 恢复码是 128 位随机值，使用加盐 scrypt 哈希、单次使用，找回密码接口有失败次数限制。旧格式恢复码哈希仍可用于已有账号，直到用户重新生成恢复码。

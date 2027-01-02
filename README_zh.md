@@ -380,6 +380,8 @@ TELEGRAM_ALERTS=1             # 设为 0 可关闭
 
 - 所有邮件和密钥数据保存在本机；隐藏服务只暴露 Web（80）、SMTP（25）、POP3（110）、IMAP（143），服务本身监听 `127.0.0.1`。
 - 私钥（PGP）只保存在用户浏览器 `localStorage`，不会上传或跨节点传输；服务器只保存公钥。
+- 管理员可开启**仅存 PGP 密文模式**，拒绝明文网页/SMTP/队列邮件、附件、草稿和一次性便签，只存储内联 ASCII-armored PGP 正文；外部 PGP 客户端可通过 SMTP 发送，或把加密文本粘贴到网页写邮件中（主题/元数据仍为明文，不支持 PGP/MIME）。
+- 页面使用严格的 Content-Security-Policy（`script-src 'self'`、`style-src 'self'`、无内联脚本/样式），并提供 `static/manifest.sha256` 校验静态资源。
 - 联邦入站强制验签（已登记节点未签名邮件会被拒收），支持幂等去重与按来源限速；`allowlist` 模式只接受已登记节点。
 - 公共节点目录只包含节点公开元数据，节点可自行选择不加入公共目录（`--no-announce` 或 `FED_ANNOUNCE=0`）。
 - 本项目不是通用 MTA，不支持 DMARC/SPF/DKIM；向传统公共邮局外发可能被对方拒收。

@@ -14,6 +14,20 @@
     var to = f.querySelector('[name="to"]').value.trim().toLowerCase();
     var b = f.querySelector('[name="b"]');
     var e = f.querySelector('[name="enc"]');
+    function finish(){
+      f.dataset.done = "1";
+      var act = document.createElement("input");
+      act.type = "hidden";
+      act.name = "act";
+      act.value = "send";
+      f.appendChild(act);
+      f.submit();
+    }
+    if(/-----BEGIN PGP MESSAGE-----/.test(b.value) && /-----END PGP MESSAGE-----/.test(b.value)){
+      e.value = "1";
+      finish();
+      return;
+    }
     try {
       var r = await fetch("/pgp/key/" + encodeURIComponent(to));
       if(!r.ok){
@@ -32,13 +46,7 @@
       var armored = await openpgp.encrypt({message: msg, encryptionKeys: pk});
       b.value = armored;
       e.value = "1";
-      f.dataset.done = "1";
-      var act = document.createElement("input");
-      act.type = "hidden";
-      act.name = "act";
-      act.value = "send";
-      f.appendChild(act);
-      f.submit();
+      finish();
     } catch(err) {
       alert(L.fail + err);
     }

@@ -13,10 +13,10 @@ This document separates three properties that are often conflated: transport sec
 - Onion Post is **not end-to-end encrypted by default**. Mail is stored in the node database and the node operator can read it.
 - Use PGP for sensitive message content and verify public-key fingerprints out of band.
 - Browser PGP is a convenience feature, not protection against a malicious node. The private key stays in browser localStorage, but the node serves the JavaScript; a compromised node, injected script or compromised browser can exfiltrate the key or plaintext. For high-risk use, use an external PGP client with local key storage.
-- The app sends a restrictive Content-Security-Policy, `X-Content-Type-Options`, `Referrer-Policy` and `X-Frame-Options` header and loads no third-party scripts. CSP is defense in depth, not a substitute for trusting the node or pinning/reproducible releases.
+- The app sends a restrictive Content-Security-Policy (`script-src 'self'`, `style-src 'self'`, no inline scripts/styles, `object-src 'none'`, `base-uri 'none'`, `frame-ancestors 'none'`), `X-Content-Type-Options`, `Referrer-Policy` and `X-Frame-Options` headers, loads no third-party scripts and ships `static/manifest.sha256` for asset integrity checks (optional GPG detached signature via `tools/static_manifest.py --sign KEYID`). CSP is defense in depth, not a substitute for trusting the node or pinning/reproducible releases.
 - Password hashes use memory-hard scrypt (`N=32768, r=8, p=1`, 32-byte output) with per-user salt. Legacy PBKDF2-HMAC-SHA256 hashes are still verified and are transparently upgraded on successful login.
 - Recovery codes are 128-bit random values, hashed with salted scrypt, single-use, and password-reset attempts are rate-limited. Old-format recovery code hashes remain verifiable for existing accounts until the user regenerates codes.
-- Backups are split into a **data** archive (mail database, attachments, application scripts) and a **keys/config** archive (hidden-service keys, federation key, session key, config, admin list, Tor/peer config). Each archive is encrypted directly to a separate age recipient while being written; no plaintext tar archive is left in the backup directory. Keep both age private keys offline, never on the node or in the repository.
+- Backups are split into a **data** archive (mail database, attachments, application scripts) and a **keys/config** archive (hidden-service keys, federation key, session key, config, admin list, Tor/peer config). Each archive is encrypted directly to a separate age recipient while being written; no plaintext tar archive is left in the backup directory. Keep both age private keys offline, never on the node or in the repository. Export them with `tools/export-backup-keys.sh <offline-dir>`, verify `SHA256SUMS` on the offline medium, then remove local private keys with `--remove-local`. Legacy combined backups are removed from the local backup directory and from the private backup repository history.
 
 ## 3. Anonymity
 
@@ -51,3 +51,12 @@ bash restore.sh onionpost-restore.tar.gz --force
 ```
 
 Keep the age private keys offline. Losing them makes the backups unrecoverable; leaking them together with a backup exposes the node identity and mail data.
+
+Export and verify an offline copy before deleting local private keys:
+
+```bash
+tools/export-backup-keys.sh /media/usb/onionpost-backup-keys
+(cd /media/usb/onionpost-backup-keys && sha256sum -c SHA256SUMS)
+# after confirming the offline copy and safely ejecting it:
+tools/export-backup-keys.sh /media/usb/onionpost-backup-keys --remove-local
+```

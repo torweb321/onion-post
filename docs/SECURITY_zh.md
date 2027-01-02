@@ -13,10 +13,10 @@
 - 洋葱驿站**默认不是端到端加密**。邮件保存在节点数据库中，节点运营者可以读取。
 - 敏感内容请使用 PGP，并通过带外方式核对公钥指纹。
 - 浏览器 PGP 只是便利功能，不能对抗恶意节点：私钥虽然在浏览器 localStorage 中，但页面 JavaScript 由节点提供；节点被入侵、页面被注入脚本或浏览器被控制时，私钥和明文仍可能泄露。高风险场景请使用外部 PGP 客户端并在本地保存私钥。
-- 应用会发送限制性的 Content-Security-Policy、`X-Content-Type-Options`、`Referrer-Policy` 和 `X-Frame-Options` 响应头，并且不加载第三方脚本。CSP 只是纵深防御，不能替代对节点的信任或可复现构建/签名发布。
+- 应用会发送严格的 Content-Security-Policy（`script-src 'self'`、`style-src 'self'`、无内联脚本/样式、`object-src 'none'`、`base-uri 'none'`、`frame-ancestors 'none'`）、`X-Content-Type-Options`、`Referrer-Policy` 和 `X-Frame-Options` 响应头，不加载第三方脚本，并提供 `static/manifest.sha256` 校验静态资源（可用 `tools/static_manifest.py --sign KEYID` 生成 GPG 分离签名）。CSP 只是纵深防御，不能替代对节点的信任或可复现构建/签名发布。
 - 密码哈希使用内存硬的 scrypt（`N=32768, r=8, p=1`，32 字节输出）和每用户随机盐。旧的 PBKDF2-HMAC-SHA256 哈希仍可验证，并在成功登录后自动升级。
 - 恢复码是 128 位随机值，使用加盐 scrypt 哈希、单次使用，找回密码接口有失败次数限制。旧格式恢复码哈希仍可用于已有账号，直到用户重新生成恢复码。
-- 备份拆成两份：**数据包**（邮件数据库、附件、应用脚本）和**密钥/配置包**（隐藏服务密钥、联邦密钥、会话密钥、配置、管理员列表、Tor/节点配置）。两份分别在写入时直接加密到不同的 age 公钥，备份目录中不留下明文 tar 包。两把 age 私钥必须离线保存，不要放在节点或仓库里。
+- 备份拆成两份：**数据包**（邮件数据库、附件、应用脚本）和**密钥/配置包**（隐藏服务密钥、联邦密钥、会话密钥、配置、管理员列表、Tor/节点配置）。两份分别在写入时直接加密到不同的 age 公钥，备份目录中不留下明文 tar 包。两把 age 私钥必须离线保存，不要放在节点或仓库里。可用 `tools/export-backup-keys.sh <离线目录>` 导出，在离线介质上校验 `SHA256SUMS` 后再用 `--remove-local` 删除本机私钥。旧的合并备份会从本地备份目录和私有备份仓库历史中清理。
 
 ## 3. 匿名性
 
@@ -51,3 +51,12 @@ bash restore.sh onionpost-restore.tar.gz --force
 ```
 
 age 私钥必须离线保存。丢失私钥会导致备份无法解密；私钥和备份一起泄露会暴露节点身份和邮件数据。
+
+删除本机私钥前先导出并校验离线副本：
+
+```bash
+tools/export-backup-keys.sh /media/usb/onionpost-backup-keys
+(cd /media/usb/onionpost-backup-keys && sha256sum -c SHA256SUMS)
+# 确认离线副本可用并安全弹出后：
+tools/export-backup-keys.sh /media/usb/onionpost-backup-keys --remove-local
+```

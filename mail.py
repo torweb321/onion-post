@@ -78,7 +78,7 @@ SITE_FILES = {"index.html", "index_en.html", "styles.css", "app.js", "nodes.json
 def _asset_version():
     try:
         v = 0
-        for f in ("app.css", "app.js"):
+        for f in ("app.css", "app.js", "home.css", "compose.js", "pgp.js", "pgp-message.js", "openpgp.min.js"):
             v = max(v, int(os.path.getmtime(os.path.join(STATIC_DIR, f))))
         return str(v)
     except OSError:
@@ -404,6 +404,17 @@ TR = {
     "开启欢迎邮件": "Enable welcome message",
     "欢迎邮件已开启": "Welcome message enabled",
     "欢迎邮件已关闭": "Welcome message disabled",
+    "仅存 PGP 密文模式": "PGP-only storage mode",
+    "开启后只允许存储 PGP 加密的邮件正文；明文发送、明文入站、明文附件、一次性便签和欢迎信会被拒绝或跳过。": "When enabled, only PGP-encrypted message bodies may be stored; plaintext sends, plaintext inbound mail, plaintext attachments, one-time notes and welcome messages are rejected or skipped.",
+    "开启仅存 PGP 密文模式": "Enable PGP-only storage mode",
+    "关闭仅存 PGP 密文模式": "Disable PGP-only storage mode",
+    "仅存 PGP 密文模式已开启": "PGP-only storage mode enabled",
+    "仅存 PGP 密文模式已关闭": "PGP-only storage mode disabled",
+    "当前节点启用了仅存 PGP 密文模式：必须使用收件人 PGP 公钥加密正文，且不支持明文附件和明文草稿。": "This node is in PGP-only storage mode: message bodies must be encrypted with the recipient's PGP public key; plaintext attachments and plaintext drafts are not allowed.",
+    "仅存 PGP 密文模式不支持一次性便签/文件（内容会明文存储）": "PGP-only storage mode does not allow one-time notes/files (they are stored in plaintext)",
+    "仅存 PGP 密文模式要求邮件正文为 PGP 加密内容": "PGP-only storage mode requires a PGP-encrypted message body",
+    "仅存 PGP 密文模式不支持明文附件": "PGP-only storage mode does not allow plaintext attachments",
+    "仅存 PGP 密文模式：必须使用收件人 PGP 公钥加密": "PGP-only mode: must encrypt with recipient's PGP public key",
     "管理员": "Admin",
     "已禁用": "Disabled",
     "当前账号": "Current account",
@@ -1304,6 +1315,8 @@ def _ext_failure(e):
 
 def _dsn_bounce(r, err):
     """投递永久失败时给本地发件人投一封退信（DSN）。"""
+    if pgp_only_enabled():
+        return
     sender = r["sender"]
     if not q("SELECT 1 FROM users WHERE name=?", (sender,), one=True):
         return
@@ -1560,10 +1573,23 @@ class SMTPHandler(socketserver.StreamRequestHandler):
                 except Exception:
                     body, att_parts = rawmsg.decode("utf-8", "replace"), []
                 body = (body or "").replace("\r\n", "\n").replace("\r", "\n")[:MAX_BODY]
+                pgp_armored = is_pgp_armored(body)
+                if pgp_only_enabled():
+                    if not pgp_armored:
+                        print("[smtp] rejected: PGP-only mode requires armored PGP message", flush=True)
+                        self.w("550 5.7.1 PGP encrypted message required")
+                        mail_from, targets = "", []
+                        continue
+                    if att_parts:
+                        self.w("550 5.7.1 attachments not allowed in PGP-only mode")
+                        mail_from, targets = "", []
+                        continue
                 msgid = str(msg.get("Message-ID", "") or "").strip()[:200]
                 origin = str(msg.get("X-OnionPost-Origin", "") or "").strip().lower()
                 sig_val = str(msg.get("X-OnionPost-Sig", "") or "").strip()
                 enc_in = 1 if str(msg.get("X-OnionPost-Enc", "") or "").strip() == "1" else 0
+                if pgp_armored:
+                    enc_in = 1
                 date_hdr = str(msg.get("Date", "") or "").strip()
                 sender = muser or mail_from or "unknown"
                 fed_origin, fed_verified = "", 0
@@ -1975,6 +2001,15 @@ def get_setting(k, default=""):
 
 def set_setting(k, v):
     q("INSERT OR REPLACE INTO settings(k, v) VALUES(?, ?)", (k, str(v)))
+
+
+def pgp_only_enabled():
+    return get_setting("pgp_only", "0") == "1"
+
+
+def is_pgp_armored(text):
+    text = text or ""
+    return "-----BEGIN PGP MESSAGE-----" in text and "-----END PGP MESSAGE-----" in text
 
 
 def audit_log(actor, action, detail=""):
@@ -2440,346 +2475,6 @@ def js_confirm_text(text):
     return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
 
 
-_HOME_CSS = """:root {
-  --bg: #070a12;
-  --bg-alt: #090e1a;
-  --panel: #0d1426;
-  --panel-2: #111a30;
-  --line: #22304f;
-  --line-soft: #17233c;
-  --fg: #e9eefb;
-  --muted: #9aa9c7;
-  --dim: #6d7d9f;
-  --acc: #7ef29b;
-  --acc-ink: #05160c;
-  --amber: #ffcc44;
-  --blue: #6c9cff;
-  --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
-  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
-  --wrap: 1060px;
-}
-* { box-sizing: border-box; }
-html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
-body {
-  margin: 0;
-  color: var(--fg);
-  font-family: var(--sans);
-  font-size: 16px;
-  line-height: 1.7;
-  background-color: var(--bg);
-  background-image:
-    radial-gradient(900px 520px at 78% -8%, rgba(126, 242, 155, .10), transparent 62%),
-    radial-gradient(700px 420px at 4% 18%, rgba(108, 156, 255, .08), transparent 62%);
-  background-repeat: no-repeat;
-  overflow-x: hidden;
-}
-a { color: var(--acc); text-decoration: none; }
-a:hover { color: #a6f7b8; }
-:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
-.skip {
-  position: absolute;
-  left: 12px;
-  top: -60px;
-  z-index: 200;
-  padding: 10px 14px;
-  background: var(--acc);
-  color: var(--acc-ink);
-  border-radius: 6px;
-  font-family: var(--mono);
-  font-size: .8rem;
-}
-.skip:focus { top: 10px; }
-.wrap { width: min(100% - 36px, var(--wrap)); margin-inline: auto; }
-.top {
-  position: sticky;
-  top: 0;
-  z-index: 50;
-  background: rgba(7, 10, 18, .86);
-  border-bottom: 1px solid var(--line-soft);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-}
-.top-in { min-height: 66px; display: flex; align-items: center; gap: 18px; }
-.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--fg); flex: none; }
-.brand:hover { color: var(--fg); }
-.brand-mark {
-  display: inline-block;
-  width: 32px;
-  height: 32px;
-  flex: none;
-  background:
-    linear-gradient(#ffcc44, #ffcc44) 14px 8px / 4px 16px no-repeat,
-    linear-gradient(#0b2a19, #0b2a19) 10px 12px / 4px 12px no-repeat,
-    linear-gradient(#0b2a19, #0b2a19) 18px 12px / 4px 12px no-repeat,
-    linear-gradient(var(--acc), var(--acc)) 12px 2px / 8px 4px no-repeat,
-    linear-gradient(var(--acc), var(--acc)) 8px 6px / 16px 4px no-repeat,
-    linear-gradient(var(--acc), var(--acc)) 4px 10px / 24px 16px no-repeat,
-    linear-gradient(var(--acc), var(--acc)) 8px 26px / 16px 4px no-repeat;
-  filter: drop-shadow(0 0 10px rgba(126, 242, 155, .28));
-}
-.brand-text { display: flex; flex-direction: column; line-height: 1.15; }
-.brand-text strong { font-family: var(--mono); font-size: .96rem; letter-spacing: .04em; }
-.brand-text small { color: var(--muted); font-size: .68rem; letter-spacing: .08em; margin-top: 2px; }
-.top-nav { margin-left: auto; display: flex; align-items: center; gap: 10px; }
-.top-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--amber);
-  font-size: .8rem;
-  font-weight: 650;
-  padding: 6px 10px;
-  border: 1px solid rgba(255, 204, 68, .42);
-  border-radius: 6px;
-  background: rgba(255, 204, 68, .08);
-  white-space: nowrap;
-  transition: border-color .18s ease, color .18s ease, background .18s ease;
-}
-.top-link:hover { color: #ffe08a; border-color: var(--amber); background: rgba(255, 204, 68, .14); }
-.lang {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 38px;
-  padding: 6px 10px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: rgba(17, 26, 48, .55);
-  color: var(--fg);
-  font-family: var(--mono);
-  font-size: .75rem;
-  letter-spacing: .04em;
-}
-.lang:hover { border-color: var(--amber); color: var(--amber); }
-.hero { padding: 74px 0 36px; }
-.hero-grid { display: grid; grid-template-columns: minmax(0, 1.06fr) minmax(0, .94fr); gap: 52px; align-items: center; }
-.hero-grid > * { min-width: 0; }
-.eyebrow {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  margin: 0 0 16px;
-  color: var(--acc);
-  font-family: var(--mono);
-  font-size: .73rem;
-  letter-spacing: .12em;
-  text-transform: uppercase;
-}
-.eyebrow .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--acc); box-shadow: 0 0 10px rgba(126, 242, 155, .75); flex: none; }
-.hero h1 { margin: 0 0 20px; font-size: clamp(2.45rem, 5vw, 3.95rem); line-height: 1.1; font-weight: 800; letter-spacing: -.025em; }
-.hero h1 .accent { display: block; color: var(--acc); text-shadow: 0 0 34px rgba(126, 242, 155, .22); }
-html[lang="en"] .hero h1 { font-size: clamp(2.2rem, 4.2vw, 3.35rem); letter-spacing: -.03em; }
-.lede { margin: 0 0 28px; color: var(--muted); font-size: 1.05rem; line-height: 1.8; max-width: 56ch; }
-.actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 13px 20px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  font-weight: 650;
-  font-size: .94rem;
-  line-height: 1.2;
-  text-decoration: none;
-  transition: transform .18s ease, border-color .18s ease, background .18s ease, color .18s ease;
-}
-.btn.primary { background: var(--acc); color: var(--acc-ink); box-shadow: 0 0 0 1px rgba(126, 242, 155, .28), 0 12px 32px rgba(126, 242, 155, .15); }
-.btn.primary:hover { background: #96f7ae; color: var(--acc-ink); transform: translateY(-1px); }
-.btn.ghost { background: rgba(17, 26, 48, .66); color: var(--fg); border-color: var(--line); }
-.btn.ghost:hover { border-color: var(--acc); color: var(--acc); transform: translateY(-1px); }
-.btn.amber { background: var(--amber); color: #1a1400; box-shadow: 0 0 0 1px rgba(255, 204, 68, .28), 0 12px 32px rgba(255, 204, 68, .12); white-space: nowrap; }
-.btn.amber:hover { background: #ffd966; color: #1a1400; transform: translateY(-1px); }
-.fine { margin: 16px 0 0; color: var(--dim); font-size: .8rem; letter-spacing: .02em; }
-.card {
-  background: linear-gradient(180deg, rgba(17, 26, 48, .88), rgba(10, 15, 28, .9));
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  padding: 24px;
-  box-shadow: 0 24px 70px rgba(0, 0, 0, .42), 0 0 0 1px rgba(126, 242, 155, .04);
-  position: relative;
-  overflow: hidden;
-}
-.card::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 1px; background: linear-gradient(90deg, transparent, rgba(126, 242, 155, .5), transparent); }
-.card-head { display: flex; align-items: center; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--line-soft); margin-bottom: 16px; }
-.card-head .badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 42px;
-  height: 42px;
-  border-radius: 11px;
-  background: rgba(126, 242, 155, .1);
-  border: 1px solid rgba(126, 242, 155, .25);
-  color: var(--acc);
-  flex: none;
-}
-.card-head strong { display: block; font-size: .98rem; }
-.card-head span { display: block; color: var(--muted); font-size: .78rem; margin-top: 2px; }
-.checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
-.checks li { position: relative; padding-left: 30px; color: var(--fg); font-size: .9rem; line-height: 1.55; }
-.checks li::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 1px;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: rgba(126, 242, 155, .12);
-  border: 1px solid rgba(126, 242, 155, .3);
-  box-sizing: border-box;
-}
-.checks li::after {
-  content: "";
-  position: absolute;
-  left: 7px;
-  top: 5px;
-  width: 5px;
-  height: 9px;
-  border-right: 2px solid var(--acc);
-  border-bottom: 2px solid var(--acc);
-  transform: rotate(45deg);
-  box-sizing: border-box;
-}
-.card-foot { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line-soft); color: var(--dim); font-size: .78rem; }
-.section { padding: 64px 0; }
-.section-alt { background: rgba(9, 14, 26, .55); border-top: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft); }
-.sec-head { margin-bottom: 30px; }
-.sec-head .eyebrow { margin-bottom: 10px; }
-.sec-head h2 { margin: 0; font-size: clamp(1.65rem, 3vw, 2.15rem); line-height: 1.25; letter-spacing: -.015em; }
-.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
-.feat { background: var(--panel); border: 1px solid var(--line); border-radius: 13px; padding: 22px; }
-.feat .ico {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  background: rgba(126, 242, 155, .09);
-  border: 1px solid rgba(126, 242, 155, .22);
-  color: var(--acc);
-  margin-bottom: 14px;
-}
-.ic { position: relative; display: inline-block; width: 22px; height: 22px; color: var(--acc); }
-.ic::before, .ic::after { content: ""; position: absolute; box-sizing: border-box; }
-.ic-lock::before { left: 4px; top: 9px; width: 14px; height: 10px; border: 2px solid currentColor; border-radius: 3px; }
-.ic-lock::after { left: 7px; top: 3px; width: 8px; height: 8px; border: 2px solid currentColor; border-bottom: 0; border-radius: 5px 5px 0 0; }
-.ic-user::before { left: 6px; top: 2px; width: 10px; height: 10px; border: 2px solid currentColor; border-radius: 50%; }
-.ic-user::after { left: 2px; top: 14px; width: 18px; height: 8px; border: 2px solid currentColor; border-bottom: 0; border-radius: 9px 9px 0 0; }
-.ic-shield { clip-path: polygon(50% 0, 100% 18%, 100% 55%, 50% 100%, 0 55%, 0 18%); background: rgba(126, 242, 155, .22); }
-.ic-shield::after { left: 7px; top: 5px; width: 6px; height: 10px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); }
-.ic-mail::before { left: 1px; top: 4px; width: 20px; height: 14px; border: 2px solid currentColor; border-radius: 2px; }
-.ic-mail::after { left: 5px; top: 2px; width: 12px; height: 12px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); }
-.feat h3 { margin: 0 0 8px; font-size: 1.02rem; }
-.feat p { margin: 0; color: var(--muted); font-size: .88rem; line-height: 1.75; }
-.steps-list { list-style: none; margin: 0; padding: 0; }
-.step { background: var(--panel); border: 1px solid var(--line); border-radius: 13px; padding: 22px; position: relative; }
-.step .num {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  background: var(--acc);
-  color: var(--acc-ink);
-  font-family: var(--mono);
-  font-weight: 700;
-  font-size: .85rem;
-  margin-bottom: 14px;
-}
-.step h3 { margin: 0 0 8px; font-size: 1.02rem; }
-.step p { margin: 0; color: var(--muted); font-size: .88rem; line-height: 1.75; }
-.selfhost { padding: 0 0 26px; }
-.selfhost-in {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-  padding: 24px 28px;
-  border: 1px solid rgba(255, 204, 68, .34);
-  border-radius: 16px;
-  background: linear-gradient(135deg, rgba(255, 204, 68, .11), rgba(13, 20, 38, .92) 58%);
-  box-shadow: 0 20px 60px rgba(0, 0, 0, .32);
-}
-.selfhost p { margin: 0; color: var(--muted); font-size: .9rem; line-height: 1.7; max-width: 62ch; }
-.selfhost .eyebrow { color: var(--amber); font-size: .73rem; line-height: 1.4; margin: 0 0 8px; }
-.selfhost h2 { margin: 0 0 6px; font-size: clamp(1.3rem, 2.4vw, 1.7rem); line-height: 1.3; }
-.notice-wrap { padding: 0 0 64px; }
-.notice { display: flex; gap: 16px; align-items: flex-start; padding: 20px 22px; border: 1px solid rgba(255, 204, 68, .32); border-radius: 13px; background: rgba(255, 204, 68, .055); }
-.notice-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: rgba(255, 204, 68, .15);
-  border: 1px solid rgba(255, 204, 68, .4);
-  color: var(--amber);
-  font-family: var(--mono);
-  font-weight: 700;
-  flex: none;
-}
-.notice h2 { margin: 0 0 6px; font-size: .98rem; color: var(--amber); }
-.notice p { margin: 0; color: var(--muted); font-size: .88rem; line-height: 1.75; }
-.cta { padding: 0 0 68px; }
-.cta-in {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-  padding: 28px 30px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: linear-gradient(135deg, rgba(126, 242, 155, .10), rgba(13, 20, 38, .92) 55%);
-  box-shadow: 0 20px 60px rgba(0, 0, 0, .35);
-}
-.cta h2 { margin: 0 0 4px; font-size: clamp(1.35rem, 2.5vw, 1.75rem); line-height: 1.3; }
-.cta p { margin: 0; color: var(--muted); font-size: .9rem; }
-.foot { border-top: 1px solid var(--line-soft); padding: 24px 0 30px; color: var(--dim); font-size: .8rem; }
-.foot-in { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-.foot nav { display: flex; gap: 16px; flex-wrap: wrap; }
-.foot a { color: var(--muted); }
-.foot a:hover { color: var(--acc); }
-@media (max-width: 860px) {
-  .hero { padding: 52px 0 30px; }
-  .hero-grid { grid-template-columns: 1fr; gap: 32px; }
-  .grid3 { grid-template-columns: 1fr; }
-  .section { padding: 50px 0; }
-  .selfhost-in { align-items: flex-start; flex-direction: column; padding: 22px; }
-  .notice-wrap { padding-bottom: 50px; }
-  .cta { padding-bottom: 52px; }
-  .cta-in { align-items: flex-start; flex-direction: column; padding: 24px; }
-}
-@media (max-width: 560px) {
-  .wrap { width: min(100% - 28px, var(--wrap)); }
-  .brand-text small { display: none; }
-  .top-in { gap: 10px; }
-  .top-nav { gap: 6px; }
-  .top-link { display: inline-flex; font-size: .66rem; padding: 5px 6px; gap: 0; }
-  .top-link span { display: none; }
-  .lang { padding: 5px 8px; font-size: .7rem; }
-  .selfhost { padding-bottom: 22px; }
-  .selfhost-in { padding: 20px; }
-  .selfhost-in .btn { width: 100%; }
-  .hero h1 { font-size: clamp(2.05rem, 10.5vw, 2.7rem); }
-  html[lang="en"] .hero h1 { font-size: clamp(1.95rem, 9.8vw, 2.55rem); }
-  .lede { font-size: .96rem; }
-  .actions { align-items: stretch; }
-  .actions .btn { flex: 1 1 100%; }
-  .card { padding: 20px; }
-  .cta-in .actions { width: 100%; }
-  .foot-in { align-items: flex-start; flex-direction: column; }
-}
-@media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
-  *, *::before, *::after { animation: none !important; transition: none !important; }
-}
-"""
 
 
 _SITE_NODE_LABELS = {
@@ -2881,8 +2576,8 @@ class Handler(BaseHTTPRequestHandler):
     def _security_headers(self):
         self.send_header("Content-Security-Policy",
                          "default-src 'self'; img-src 'self' data: blob:; "
-                         "style-src 'self' 'unsafe-inline'; "
-                         "script-src 'self' 'unsafe-inline'; "
+                         "style-src 'self'; "
+                         "script-src 'self'; "
                          "connect-src 'self'; font-src 'self'; "
                          "object-src 'none'; base-uri 'none'; "
                          "frame-ancestors 'none'; form-action 'self'")
@@ -3132,7 +2827,7 @@ class Handler(BaseHTTPRequestHandler):
                 f'<a href="/reset">{html.escape(t("用恢复码重置密码"))}</a> · '
                 f'<a href="/site/">{html.escape(t("官网"))}</a></p>')
         if error:
-            body = f'<p style="color:#ff8080">{html.escape(error)}</p>' + body
+            body = f'<p class="err">{html.escape(error)}</p>' + body
         return self.send(layout(t("登录"), body))
 
     def page_register(self, error="", name=""):
@@ -3140,7 +2835,7 @@ class Handler(BaseHTTPRequestHandler):
             body = ('<p class="muted">' + html.escape(t("注册已关闭，请联系管理员")) + '</p>'
                     f'<p><a href="/login">{html.escape(t("登录"))}</a></p>')
             if error:
-                body = f'<p style="color:#ff8080">{html.escape(error)}</p>' + body
+                body = f'<p class="err">{html.escape(error)}</p>' + body
             return self.send(layout(t("注册"), body))
         cq, ck = chal()
         body = ('<form method="post" action="/register">'
@@ -3154,7 +2849,7 @@ class Handler(BaseHTTPRequestHandler):
                 f'<p class="muted">{html.escape(t("注册后你的地址就是 "))}<b>{html.escape(t("用户名"))}@{DOMAIN}</b>。'
                 + html.escape(t("不需要邮箱或手机号；这里没有你的 IP，也没有找回密码的途径——请自己记牢。")) + '</p>')
         if error:
-            body = f'<p style="color:#ff8080">{html.escape(error)}</p>' + body
+            body = f'<p class="err">{html.escape(error)}</p>' + body
         return self.send(layout(t("注册"), body))
 
     def purge_msg(self, u, mid):
@@ -3268,11 +2963,23 @@ class Handler(BaseHTTPRequestHandler):
         u = self.me()
         if not u:
             return self.see_other("/login")
-        L = json.dumps({"nopgp": t("收件人没有 PGP 公钥，无法加密发送"),
-                        "nopeer": t("对方节点未在联邦节点中登记，无法获取其公钥"),
-                        "unreach": t("无法连接对方节点获取公钥，请稍后重试"),
-                        "fail": t("PGP 加密失败: ")}, ensure_ascii=False)
-        body = ('<form method="post" action="/send" enctype="multipart/form-data">'
+        strict_pgp = pgp_only_enabled()
+        L = {"nopgp": t("收件人没有 PGP 公钥，无法加密发送"),
+             "nopeer": t("对方节点未在联邦节点中登记，无法获取其公钥"),
+             "unreach": t("无法连接对方节点获取公钥，请稍后重试"),
+             "fail": t("PGP 加密失败: ")}
+        pgp_check = (f'<input type="checkbox" id="pgp-enc" checked disabled> {html.escape(t("仅存 PGP 密文模式：必须使用收件人 PGP 公钥加密"))}'
+                     if strict_pgp else
+                     f'<input type="checkbox" id="pgp-enc"> {html.escape(t("使用收件人 OpenPGP 公钥加密"))}')
+        draft_btn = ("" if strict_pgp else
+                     f' <button type="submit" name="act" value="draft" class="ghost">{html.escape(t("保存草稿"))}</button>')
+        strict_note = (f'<p class="muted">{html.escape(t("当前节点启用了仅存 PGP 密文模式：必须使用收件人 PGP 公钥加密正文，且不支持明文附件和明文草稿。"))}</p>'
+                       if strict_pgp else "")
+        body = ('<form method="post" action="/send" enctype="multipart/form-data" '
+                f'data-pgp-nopgp="{html.escape(L["nopgp"], quote=True)}" '
+                f'data-pgp-nopeer="{html.escape(L["nopeer"], quote=True)}" '
+                f'data-pgp-unreach="{html.escape(L["unreach"], quote=True)}" '
+                f'data-pgp-fail="{html.escape(L["fail"], quote=True)}">'
                 f'<input type="hidden" name="c" value="{csrf_for(u)}">'
                 f'<input type="hidden" name="did" value="{int(draft_id or 0)}">'
                 f'<input type="text" name="to" placeholder="{html.escape(t("收件人，如 someone@{domain} 或对方洋葱地址").format(domain=DOMAIN))}" '
@@ -3282,25 +2989,12 @@ class Handler(BaseHTTPRequestHandler):
                 f'<p class="muted">{html.escape(t("附件（最多 10 个，单个 ≤10MB；支持 jpg/png/gif/pdf/txt/zip/docx/xlsx）"))}</p>'
                 '<input type="file" name="f" multiple>'
                 '<input type="hidden" name="enc" value="0">'
-                f'<p><label><input type="checkbox" id="pgp-enc"> {html.escape(t("使用收件人 OpenPGP 公钥加密"))}</label></p>'
-                f'<p><button type="submit" name="act" value="send">{html.escape(t("发送"))}</button> '
-                f'<button type="submit" name="act" value="draft" class="ghost">{html.escape(t("保存草稿"))}</button></p></form>'
-                '<script src="/static/openpgp.min.js"></script><script>'
-                '(function(){const L=' + L + ';const f=document.querySelector(\'form[action="/send"]\');if(!f)return;'
-                'f.addEventListener("submit",async function(ev){const chk=document.getElementById("pgp-enc");'
-                'if(!chk||!chk.checked||f.dataset.done==="1")return;ev.preventDefault();'
-                'const to=f.querySelector(\'[name="to"]\').value.trim().toLowerCase();'
-                'const b=f.querySelector(\'[name="b"]\');const e=f.querySelector(\'[name="enc"]\');'
-                'try{const r=await fetch("/pgp/key/"+encodeURIComponent(to));'
-                'if(!r.ok){let m=L.nopgp;try{const j=await r.json();if(j.error==="unknown peer")m=L.nopeer;else if(j.error==="peer unreachable")m=L.unreach;}catch(_){}alert(m);return;}'
-                'const j=await r.json();const pk=await openpgp.readKey({armoredKey:j.pubkey});'
-                'const msg=await openpgp.createMessage({text:b.value});'
-                'const armored=await openpgp.encrypt({message:msg,encryptionKeys:pk});'
-                'b.value=armored;e.value="1";f.dataset.done="1";'
-                'const act=document.createElement("input");act.type="hidden";act.name="act";act.value="send";f.appendChild(act);f.submit();'
-                '}catch(err){alert(L.fail+err);}});})();</script>')
+                f'{strict_note}<p><label>{pgp_check}</label></p>'
+                f'<p><button type="submit" name="act" value="send">{html.escape(t("发送"))}</button>{draft_btn}</p></form>'
+                f'<script src="/static/openpgp.min.js?v={_asset_version()}" defer></script>'
+                f'<script src="/static/compose.js?v={_asset_version()}" defer></script>')
         if error:
-            body = f'<p style="color:#ff8080">{html.escape(error)}</p>' + body
+            body = f'<p class="err">{html.escape(error)}</p>' + body
         return self.send(layout(t("写邮件"), body, u))
 
     def page_users(self):
@@ -3318,7 +3012,7 @@ class Handler(BaseHTTPRequestHandler):
             f'<input type="hidden" name="{html.escape(str(k), quote=True)}" value="{html.escape(str(v), quote=True)}">'
             for k, v in fields.items())
         cls_attr = f' class="{cls}"' if cls else ""
-        onsub = f' onsubmit="return confirm(\'{js_confirm_text(confirm)}\')"' if confirm else ""
+        onsub = f' data-confirm="{html.escape(confirm, quote=True)}"' if confirm else ""
         return (f'<form method="post" action="{action}" class="inline-form"{onsub}>'
                 f'<input type="hidden" name="c" value="{csrf_for(u)}">{hidden}{inputs}'
                 f'<button type="submit"{cls_attr}>{html.escape(label)}</button></form>')
@@ -3359,6 +3053,7 @@ class Handler(BaseHTTPRequestHandler):
         policy_txt = t("开放联邦") if ident["policy"] == "open" else t("白名单联邦")
         reg_open = get_setting("register_open", "1") == "1"
         welcome_on = get_setting("welcome_mail", "1") == "1"
+        pgp_only_on = pgp_only_enabled()
         cards = [
             (t("用户"), t("{n} 个（禁用 {d} 个）").format(n=users_total, d=users_disabled)),
             (t("邮件"), t("{n} 封（站内 {l} / 外发 {e}）").format(n=msg_total, l=msg_local, e=msg_ext)),
@@ -3403,6 +3098,7 @@ class Handler(BaseHTTPRequestHandler):
             (t("自动同步节点"), t("已启用") if FED_AUTO_PEERS else t("未启用")),
             (t("注册"), t("开放注册") if reg_open else t("关闭注册")),
             (t("欢迎邮件"), t("已启用") if welcome_on else t("未启用")),
+            (t("仅存 PGP 密文模式"), t("已启用") if pgp_only_on else t("未启用")),
         ]
         info_html = "".join(
             f'<tr><th>{html.escape(k)}</th><td>{html.escape(str(v))}</td></tr>'
@@ -3415,6 +3111,10 @@ class Handler(BaseHTTPRequestHandler):
             u, "/admin/settings",
             {"tab": "system", "action": "welcome_mail", "value": "0" if welcome_on else "1"},
             t("关闭欢迎邮件") if welcome_on else t("开启欢迎邮件"))
+        pgp_only_form = self._admin_form(
+            u, "/admin/settings",
+            {"tab": "system", "action": "pgp_only", "value": "0" if pgp_only_on else "1"},
+            t("关闭仅存 PGP 密文模式") if pgp_only_on else t("开启仅存 PGP 密文模式"))
         body = (f'<h2>{html.escape(t("节点信息"))}</h2>'
                 f'<div class="table-wrap"><table class="admin-table">{info_html}</table></div>'
                 f'<h2>{html.escape(t("统计"))}</h2><div class="stat-grid">{cards_html}</div>'
@@ -3424,7 +3124,10 @@ class Handler(BaseHTTPRequestHandler):
                 f'<div class="admin-actions">{reg_form}</div>'
                 f'<h2>{html.escape(t("注册欢迎邮件"))}</h2>'
                 f'<p class="muted">{html.escape(t("注册成功后自动发送一封中英文欢迎站内信。"))}</p>'
-                f'<div class="admin-actions">{welcome_form}</div>')
+                f'<div class="admin-actions">{welcome_form}</div>'
+                f'<h2>{html.escape(t("仅存 PGP 密文模式"))}</h2>'
+                f'<p class="muted">{html.escape(t("开启后只允许存储 PGP 加密的邮件正文；明文发送、明文入站、明文附件、一次性便签和欢迎信会被拒绝或跳过。"))}</p>'
+                f'<div class="admin-actions">{pgp_only_form}</div>')
         return body
 
     def _admin_users(self, u, qtext):
@@ -3705,8 +3408,8 @@ class Handler(BaseHTTPRequestHandler):
             content = self._admin_logs(u, log)
         msg_html = ""
         if msg:
-            color = "#ff8080" if err else "var(--acc)"
-            msg_html = f'<p style="color:{color}">{html.escape(msg)}</p>'
+            color = "err" if err else "okmsg"
+            msg_html = f'<p class="{color}">{html.escape(msg)}</p>'
         body = msg_html + extra + self._admin_tabs(tab) + content
         return self.send(layout(t("管理"), body, u))
 
@@ -3725,9 +3428,7 @@ class Handler(BaseHTTPRequestHandler):
   <meta name="description" content="{esc(t("无需手机号和真实邮箱的匿名邮箱，通过 Tor 网络访问。"))}">
   <meta name="theme-color" content="#070a12">
   <link rel="icon" type="image/png" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAXklEQVR42mNg5xL6P5CYYcg5oO7TbLx41AHDzwGELKTUQUPXAf/PuKDg4eMAYoOWWAcQctDQcQC3liQKRncAuvyoA0YdMOqAUQeMOmD4OYBaePA7YLRNOOqAEdc7BgD6GO+KN+ovJQAAAABJRU5ErkJggg==">
-  <style>
-{_HOME_CSS}
-  </style>
+  <link rel="stylesheet" href="/static/home.css?v={_asset_version()}">
 </head>
 <body>
   <a class="skip" href="#main">{esc(t("跳到主要内容"))}</a>
@@ -3919,7 +3620,13 @@ class Handler(BaseHTTPRequestHandler):
         name = os.path.basename(name)
         types = {"openpgp.min.js": "application/javascript; charset=utf-8",
                  "app.js": "application/javascript; charset=utf-8",
-                 "app.css": "text/css; charset=utf-8"}
+                 "compose.js": "application/javascript; charset=utf-8",
+                 "pgp.js": "application/javascript; charset=utf-8",
+                 "pgp-message.js": "application/javascript; charset=utf-8",
+                 "app.css": "text/css; charset=utf-8",
+                 "home.css": "text/css; charset=utf-8",
+                 "manifest.sha256": "text/plain; charset=utf-8",
+                 "manifest.sha256.asc": "text/plain; charset=utf-8"}
         if name not in types:
             return self.send(b"not found", 404)
         try:
@@ -3973,23 +3680,11 @@ class Handler(BaseHTTPRequestHandler):
             "imported": t("私钥已导入浏览器"),
             "badkey": t("私钥格式错误: "),
         }, ensure_ascii=False)
-        script = ('<script src="/static/openpgp.min.js"></script><script>'
-                  f'const PGU={json.dumps(u)};const PGA={json.dumps(address(u))};const PGC={json.dumps(csrf_for(u))};const L={L};'
-                  'const mst=(t)=>{const e=document.getElementById("pgp-msg");if(e)e.textContent=t;};'
-                  'document.getElementById("genkey").onclick=async()=>{'
-                  'if(!window.openpgp){alert(L.lib);return;}'
-                  'const pass=prompt(L.pass);if(pass===null)return;'
-                  'if(!pass){alert(L.needpass);return;}'
-                  'try{mst(L.gen);'
-                  'const kp=await window.openpgp.generateKey({type:"ecc",curve:"curve25519",userIDs:[{name:PGU}],passphrase:pass,format:"armored"});'
-                  'localStorage.setItem("pgp_priv_"+PGU,kp.privateKey);'
-                  'const r=await fetch("/pgp",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({c:PGC,pubkey:kp.publicKey})});'
-                  'if(!r.ok){mst(L.pubfail+r.status);alert(L.pubfail+r.status);return;}'
-                  'mst(L.ok);alert(L.ok);location.reload();'
-                  '}catch(e){mst(L.fail+e);alert(L.fail+e);}};'
-                  'document.getElementById("expriv").onclick=()=>{const k=localStorage.getItem("pgp_priv_"+PGU);if(!k){alert(L.nokey);return;}const b=new Blob([k],{type:"application/pgp-keys"});const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="onionpost-"+PGU+"-private.asc";a.click();};'
-                  'document.getElementById("impriv").onclick=()=>{const f=document.getElementById("privfile").files[0];if(!f){alert(L.pick);return;}const fr=new FileReader();fr.onload=async()=>{try{await openpgp.readPrivateKey({armoredKey:fr.result});localStorage.setItem("pgp_priv_"+PGU,fr.result);alert(L.imported);}catch(e){alert(L.badkey+e);}};fr.readAsText(f);};'
-                  '</script>')
+        script = (f'<div id="pgp-app" data-user="{html.escape(u, quote=True)}" '
+                  f'data-csrf="{html.escape(csrf_for(u), quote=True)}" '
+                  f'data-l="{html.escape(json.dumps(L, ensure_ascii=False), quote=True)}"></div>'
+                  f'<script src="/static/openpgp.min.js?v={_asset_version()}" defer></script>'
+                  f'<script src="/static/pgp.js?v={_asset_version()}" defer></script>')
         return self.send(layout(t("PGP 密钥"), form + script, u))
 
     def post_pgp(self, d):
@@ -3998,7 +3693,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.see_other("/login")
         pub = self.val(d, "pubkey").strip()
         if "BEGIN PGP PUBLIC KEY BLOCK" not in pub:
-            return self.send(layout(t("PGP 密钥"), f"<p style='color:#ff8080'>{html.escape(t('不是有效的 ASCII-armored PGP 公钥'))}</p><p><a href='/pgp'>{html.escape(t('返回'))}</a></p>", u), 400)
+            return self.send(layout(t("PGP 密钥"), f"<p class='err'>{html.escape(t('不是有效的 ASCII-armored PGP 公钥'))}</p><p><a href='/pgp'>{html.escape(t('返回'))}</a></p>", u), 400)
         q("INSERT OR REPLACE INTO pgp_keys(user, pubkey, updated) VALUES(?,?,?)",
           (u, pub, time.time()))
         return self.see_other("/pgp")
@@ -4061,7 +3756,7 @@ class Handler(BaseHTTPRequestHandler):
                 f'<button type="submit">{html.escape(t("重置密码"))}</button></form>'
                 f'<p class="muted">{html.escape(t("没有恢复码？无法找回：匿名邮箱无手机号/备用邮箱。"))}</p>')
         if error:
-            body = f'<p style="color:#ff8080">{html.escape(error)}</p>' + body
+            body = f'<p class="err">{html.escape(error)}</p>' + body
         return self.send(layout(t("重置密码"), body))
 
     def page_passwd(self, error=""):
@@ -4074,7 +3769,7 @@ class Handler(BaseHTTPRequestHandler):
                 f'<input type="password" name="new" placeholder="{html.escape(t("新密码（至少 8 位）"))}" required>'
                 f'<button type="submit">{html.escape(t("修改"))}</button></form>')
         if error:
-            body = f'<p style="color:#ff8080">{html.escape(error)}</p>' + body
+            body = f'<p class="err">{html.escape(error)}</p>' + body
         return self.send(layout(t("改密码"), body, u))
 
     def page_drafts(self):
@@ -4127,7 +3822,7 @@ class Handler(BaseHTTPRequestHandler):
             nav += f'<a href="/trash/{page + 1}">{html.escape(t("下一页"))}</a>'
         clear = ('' if not total else
                  '<form method="post" action="/trash_clear" class="bulk" '
-                 "onsubmit=\"return confirm('" + html.escape(t("彻底删除垃圾箱里的全部邮件？此操作不可恢复"), quote=True).replace("'", "\\'") + "')\">"
+                 f'data-confirm="{html.escape(t("彻底删除垃圾箱里的全部邮件？此操作不可恢复"), quote=True)}">'
                  f'<input type="hidden" name="c" value="{csrf_for(u)}">'
                  f'<button class="ghost del" type="submit">{html.escape(t("清空垃圾箱"))}</button></form>')
         body = (f'<p class="muted">{html.escape(t("共 {n} 封 · 列表可向左滑：恢复 / 彻底删除").format(n=total))}</p>' + clear +
@@ -4139,6 +3834,10 @@ class Handler(BaseHTTPRequestHandler):
         u = self.me()
         if not u:
             return self.see_other("/login")
+        if pgp_only_enabled():
+            return self.send(layout(t("一次性便签/文件"),
+                                    "<p class='muted'>" + html.escape(t("仅存 PGP 密文模式不支持一次性便签/文件（内容会明文存储）")) +
+                                    f"</p><p><a href='/inbox'>{html.escape(t('返回邮箱'))}</a></p>", u), 403)
         body = (f'<p class="muted">{html.escape(t("创建一次性便签或文件：接收方打开链接一次后，内容立即删除；不论是否打开，过期后自动删除。文件最大 100MB，文字最多 100000 字。"))}</p>'
                 '<form method="post" action="/oneshot" enctype="multipart/form-data">'
                 f'<input type="hidden" name="c" value="{csrf_for(u)}">'
@@ -4154,6 +3853,10 @@ class Handler(BaseHTTPRequestHandler):
         u = self.me()
         if not u:
             return self.see_other("/login")
+        if pgp_only_enabled():
+            return self.send(layout(t("一次性便签/文件"),
+                                    "<p class='muted'>" + html.escape(t("仅存 PGP 密文模式不支持一次性便签/文件（内容会明文存储）")) +
+                                    f"</p><p><a href='/inbox'>{html.escape(t('返回邮箱'))}</a></p>", u), 403)
         files = getattr(self, "_files", [])
         text = self.val(d, "text")
         try:
@@ -4269,7 +3972,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             register_peer(self.val(d, "name"), self.val(d, "domain"), self.val(d, "onion"))
         except ValueError as e:
-            return self.send(layout(t("联邦节点"), f"<p style='color:#ff8080'>{html.escape(str(e))}</p><p><a href='/peers'>{html.escape(t('返回'))}</a></p>", u), 400)
+            return self.send(layout(t("联邦节点"), f"<p class='err'>{html.escape(str(e))}</p><p><a href='/peers'>{html.escape(t('返回'))}</a></p>", u), 400)
         return self.see_other("/peers")
 
     def page_federation_json(self):
@@ -4600,7 +4303,7 @@ class Handler(BaseHTTPRequestHandler):
             nav += f'<a href="/archive/{page + 1}">{html.escape(t("下一页"))}</a>'
         clear = ('' if not total else
                  '<form method="post" action="/archive_clear" class="bulk" '
-                 "onsubmit=\"return confirm('" + html.escape(t("全部取消归档？邮件会回到收件箱"), quote=True).replace("'", "\\'") + "')\">"
+                 f'data-confirm="{html.escape(t("全部取消归档？邮件会回到收件箱"), quote=True)}">'
                  f'<input type="hidden" name="c" value="{csrf_for(u)}">'
                  f'<button class="ghost" type="submit">{html.escape(t("全部取消归档"))}</button></form>')
         body = (f'<p class="muted">{html.escape(t("共 {n} 封归档邮件 · 列表可向左滑：取消归档 / 删除").format(n=total))}</p>' + clear +
@@ -4643,7 +4346,7 @@ class Handler(BaseHTTPRequestHandler):
             nav += f'<a href="/starred/{page + 1}">{html.escape(t("下一页"))}</a>'
         clear = ('' if not total else
                  '<form method="post" action="/star_clear" class="bulk" '
-                 "onsubmit=\"return confirm('" + html.escape(t("清空全部星标？"), quote=True).replace("'", "\\'") + "')\">"
+                 f'data-confirm="{html.escape(t("清空全部星标？"), quote=True)}">'
                  f'<input type="hidden" name="c" value="{csrf_for(u)}">'
                  f'<button class="ghost" type="submit">{html.escape(t("清空星标"))}</button></form>')
         body = (f'<p class="muted">{html.escape(t("共 {n} 封星标邮件 · 列表可向左滑：取消星标 / 删除").format(n=total))}</p>' + clear +
@@ -4693,7 +4396,7 @@ class Handler(BaseHTTPRequestHandler):
                 state = '<p class="muted">' + html.escape(t("状态：已投递到对方中继")) + '</p>'
             elif row["failed"]:
                 state = (f'<p class="muted">{html.escape(t("状态：投递失败（{err}）").format(err=row["last_err"]))}'
-                         '<form method="post" action="/retry" style="display:inline">'
+                         '<form method="post" action="/retry" class="inline">'
                          f'<input type="hidden" name="id" value="{mid}">'
                          f'<input type="hidden" name="c" value="{csrf_for(u)}">'
                          f'<button class="ghost" type="submit">{html.escape(t("重试投递"))}</button></form></p>')
@@ -4716,15 +4419,15 @@ class Handler(BaseHTTPRequestHandler):
         is_rcpt = (u == row["recipient"])
         star_col, arch_col = ("star_r", "arch_r") if is_rcpt else ("star_s", "arch_s")
         starred, archived = row[star_col], row[arch_col]
-        actions = ('<form method="post" action="/star" style="display:inline">'
+        actions = ('<form method="post" action="/star" class="inline">'
                    f'<input type="hidden" name="id" value="{mid}">'
                    f'<input type="hidden" name="c" value="{csrf_for(u)}">'
                    f'<button class="ghost" type="submit">{html.escape(t("取消星标") if starred else t("加星标"))}</button></form> '
-                   '<form method="post" action="/archive" style="display:inline">'
+                   '<form method="post" action="/archive" class="inline">'
                    f'<input type="hidden" name="id" value="{mid}">'
                    f'<input type="hidden" name="c" value="{csrf_for(u)}">'
                    f'<button class="ghost" type="submit">{html.escape(t("取消归档") if archived else t("归档"))}</button></form> ')
-        subj_html = ('<div class="subjrow"><h2 style="font-size:16px">%s</h2>'
+        subj_html = ('<div class="subjrow"><h2>%s</h2>'
                      '<form method="post" action="/star" class="starf">'
                      f'<input type="hidden" name="id" value="{mid}">'
                      f'<input type="hidden" name="c" value="{csrf_for(u)}">'
@@ -4735,10 +4438,13 @@ class Handler(BaseHTTPRequestHandler):
                         html.escape(t("取消星标") if starred else t("加星标")),
                         px("star" if starred else "star_e")))
         body = (f'<p class="muted">{html.escape(t("发件人 {s} → 收件人 {r} · {ago}").format(s=disp(row["sender"]), r=disp(row["recipient"]), ago=ago(row["created"])))}</p>' + state + subj_html +
-                f'<pre id="msg-body" data-enc="{row["enc"]}" data-user="{html.escape(u)}">'
+                f'<pre id="msg-body" data-enc="{row["enc"]}" data-user="{html.escape(u)}" '
+                f'data-nokey="{html.escape(t("[PGP 加密邮件] 请先在 PGP 页面生成或导入私钥"), quote=True)}" '
+                f'data-pass="{html.escape(t("输入 PGP 私钥口令"), quote=True)}" '
+                f'data-fail="{html.escape(t("[PGP 解密失败] "), quote=True)}">'
                 f'{html.escape(row["body"])}</pre>' + att_html +
                 '<div class="msgacts">' + actions +
-                '<form method="post" action="/delete" style="display:inline">'
+                '<form method="post" action="/delete" class="inline">'
                 f'<input type="hidden" name="id" value="{mid}">'
                 f'<input type="hidden" name="c" value="{csrf_for(u)}">'
                 f'<button class="ghost" type="submit">{html.escape(t("删除"))}</button></form> '
@@ -4758,19 +4464,8 @@ class Handler(BaseHTTPRequestHandler):
                '</div>')
         script = ""
         if row["enc"]:
-            L = json.dumps({"nokey": t("[PGP 加密邮件] 请先在 PGP 页面生成或导入私钥"),
-                            "pass": t("输入 PGP 私钥口令"),
-                            "fail": t("[PGP 解密失败] ")}, ensure_ascii=False)
-            script = ('<script src="/static/openpgp.min.js"></script><script>'
-                      '(async function(){const L=' + L + ';const el=document.getElementById("msg-body");if(!el)return;'
-                      'const priv=localStorage.getItem("pgp_priv_"+el.dataset.user);'
-                      'if(!priv){el.textContent=L.nokey;return;}'
-                      'try{let key=await openpgp.readPrivateKey({armoredKey:priv});'
-                      'if(key.isDecrypted&&!key.isDecrypted()){const p=prompt(L.pass);if(p===null)return;'
-                      'key=await openpgp.decryptKey({privateKey:key,passphrase:p});}'
-                      'const msg=await openpgp.readMessage({armoredMessage:el.textContent});'
-                      'const res=await openpgp.decrypt({message:msg,decryptionKeys:key,format:"utf8"});'
-                      'el.textContent=res.data;}catch(err){el.textContent=L.fail+err;}})();</script>')
+            script = (f'<script src="/static/openpgp.min.js?v={_asset_version()}" defer></script>'
+                      f'<script src="/static/pgp-message.js?v={_asset_version()}" defer></script>')
         return self.send(layout(t("邮件详情"), body + script + bar, u, bodycls="reading"))
 
     def post_admin(self, route, d):
@@ -5018,6 +4713,11 @@ class Handler(BaseHTTPRequestHandler):
                 set_setting("welcome_mail", val)
                 audit_log(u, "welcome_mail", val)
                 return done(t("欢迎邮件已开启") if val == "1" else t("欢迎邮件已关闭"))
+            if action == "pgp_only":
+                val = "1" if self.val(d, "value") == "1" else "0"
+                set_setting("pgp_only", val)
+                audit_log(u, "pgp_only", val)
+                return done(t("仅存 PGP 密文模式已开启") if val == "1" else t("仅存 PGP 密文模式已关闭"))
             return done(t("未知操作"), ok=False)
         return self.send(layout("404", "<p class='muted'>" + t("未找到") + "</p>", u), 404)
 
@@ -5222,7 +4922,7 @@ class Handler(BaseHTTPRequestHandler):
         codes = gen_recovery_codes()
         save_recovery_codes(name, codes)
         print(f"[mail] 新用户注册: {name}", flush=True)
-        if get_setting("welcome_mail", "1") == "1":
+        if get_setting("welcome_mail", "1") == "1" and not pgp_only_enabled():
             try:
                 send_welcome_message(name)
             except Exception as e:
@@ -5258,7 +4958,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.page_compose(
                     to_raw, subj, body,
                     t("无法投递：{dom} 既不是本站 @{domain}，也不在 relays.json 或可用的联邦 Onion Post 节点中").format(dom=dom, domain=DOMAIN))
+        strict_pgp = pgp_only_enabled()
         if self.val(d, "act") == "draft":
+            if strict_pgp:
+                return self.page_compose(to_raw, subj, body, t("当前节点启用了仅存 PGP 密文模式：必须使用收件人 PGP 公钥加密正文，且不支持明文附件和明文草稿。"))
             return self.post_save_draft(d, to_raw, subj, body)
         if not to_raw:
             return self.page_compose(to_raw, subj, body, t("收件人不能为空"))
@@ -5281,12 +4984,17 @@ class Handler(BaseHTTPRequestHandler):
             files.append((fname, mime or "application/octet-stream", payload))
         if len(files) > MAX_ATTACH_COUNT:
             return self.page_compose(to_raw, subj, body, t("附件数量过多（最多 10 个）"))
+        enc = 1 if self.val(d, "enc") == "1" else 0
+        if strict_pgp:
+            if files:
+                return self.page_compose(to_raw, subj, body, t("仅存 PGP 密文模式不支持明文附件"))
+            if enc != 1 or not is_pgp_armored(body):
+                return self.page_compose(to_raw, subj, body, t("仅存 PGP 密文模式要求邮件正文为 PGP 加密内容"))
         size = message_size(subj, body) + sum(len(p) for _, _, p in files)
         if user_usage(u) + size > user_quota(u):
             return self.page_compose(to_raw, subj, body, t("你的空间不足，请清理邮件后再试"))
         if to is not None and user_usage(to) + size > user_quota(to):
             return self.page_compose(to_raw, subj, body, t("对方邮箱空间不足，发不进去"))
-        enc = 1 if self.val(d, "enc") == "1" else 0
         msgid = f"<{secrets.token_hex(16)}@{onion_host() or DOMAIN}>" if ext else ""
         mid = q_ins("INSERT INTO messages(sender, recipient, subject, body, created, ext, size_bytes, enc, msgid) "
                     "VALUES(?,?,?,?,?,?,?,?,?)", (u, target, subj, body, time.time(), ext, size, enc, msgid))

@@ -268,7 +268,7 @@ bash backup.sh ~/onion-backups        # 生成分开的 age 加密数据包和�
 bash restore.sh <解密合并后的备份.tar.gz> --force  # 恢复前会自动备份当前数据并短暂停止服务
 ```
 
-`watchdog.sh` 每天自动运行一次 `backup.sh`，保留最近 10 份数据和密钥备份。备份拆成两份 age 加密包：`onionpost-data-*.tar.gz.age`（数据库、附件、脚本）和 `onionpost-keys-*.tar.gz.age`（隐藏服务密钥、联邦密钥、会话密钥、配置、管理员列表）。加密在写入时完成，`~/onion-backups/` 不留下明文 tar 包；`backup-recipient.txt` 和 `backup-keys-recipient.txt` 分别保存两把公钥。Termux 上还会把最新加密文件发布到 `/sdcard/onion-backups/`；电脑端 `tools/backup-sync.sh` 通过 ADB 拉取，只把加密文件推送到私有备份仓库。两把 `age` 私钥都必须离线保存，不要放进仓库或节点目录。恢复：
+`watchdog.sh` 每天自动运行一次 `backup.sh`，保留最近 10 份数据和密钥备份。备份拆成两份 age 加密包：`onionpost-data-*.tar.gz.age`（数据库、附件、脚本）和 `onionpost-keys-*.tar.gz.age`（隐藏服务密钥、联邦密钥、会话密钥、配置、管理员列表）。加密在写入时完成，`~/onion-backups/` 不留下明文 tar 包；`backup-recipient.txt` 和 `backup-keys-recipient.txt` 分别保存两把公钥。Termux 上还会把最新加密文件发布到 `/sdcard/onion-backups/`；电脑端 `tools/backup-sync.sh` 通过 ADB 拉取，只把加密文件推送到私有备份仓库。两把 `age` 私钥都必须离线保存，不要放进仓库或节点目录；可用 `tools/export-backup-keys.sh <离线目录>` 导出到 U 盘或密码管理器，校验 `SHA256SUMS` 后再用 `--remove-local` 删除本机私钥。旧的合并备份会从本地备份目录和私有备份仓库历史中清理。恢复：
 
 ```bash
 age -d -i <data.age.key> backups/onionpost-data-latest.tar.gz.age > data.tar.gz
@@ -352,7 +352,7 @@ TELEGRAM_ALERTS=1             # 设为 0 可关闭
 ├── mail.py              # 主程序：Web 邮箱 + SMTP 入站/出站队列 + 联邦 + 种子目录
 ├── notify.py            # Telegram 管理员告警（纯标准库，支持直连/SOCKS5）
 ├── mailproto.py         # POP3 / IMAP 精简实现
-├── fedcrypto.py         # 纯 Python Ed25519（RFC 8032）
+├── fedcrypto.py         # Ed25519 后端（libsodium / PyNaCl / cryptography）
 ├── admin_cli.py         # 管理命令行（配额、队列、重试、自动清理）
 ├── static/              # 前端样式/脚本与内置 OpenPGP.js
 ├── docs/FEDERATION.md   # 联邦协议 v1 规范（英文）
@@ -367,6 +367,9 @@ TELEGRAM_ALERTS=1             # 设为 0 可关闭
 ├── watchdog.sh          # 健康检查、自动重启、日志轮转
 ├── netmode.sh           # Snowflake / 局域网网桥自动切换
 ├── backup.sh / restore.sh
+├── tools/backup-sync.sh # 通过 ADB 拉取手机加密备份并推送到私有备份仓库
+├── tools/export-backup-keys.sh # 导出 age 备份私钥到离线介质
+├── tools/static_manifest.py # 生成/校验 static/manifest.sha256（可选 GPG 签名）
 ├── relays.json          # 传统洋葱邮局域名映射
 └── config.env           # 运行时配置（不提交，由安装脚本生成）
 ```

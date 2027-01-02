@@ -62,4 +62,12 @@
     });
     row.addEventListener('click',function(e){if(moved){e.preventDefault();moved=false;}});
   });
+
+  /* 确认表单：使用 data-confirm，避免内联事件处理器 */
+  document.addEventListener('submit',function(e){
+    var f=e.target;
+    if(!f||!f.getAttribute||!f.hasAttribute('data-confirm'))return;
+    var msg=f.getAttribute('data-confirm')||'';
+    if(msg&&!window.confirm(msg))e.preventDefault();
+  },true);
 })();

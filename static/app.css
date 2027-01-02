@@ -251,3 +251,8 @@ button.danger{border-color:#b34a4a;color:#ffdada;background:#3a1818}
 .log-links{display:flex;flex-wrap:wrap;gap:6px 10px;margin:0 0 10px;font-size:13px}
 .log-links a.on{background:var(--acc);color:#05160c;padding:1px 5px;border:0}
 pre.log{max-height:60vh;overflow:auto;white-space:pre-wrap;font-size:12px;line-height:1.55}
+
+.err { color: #ff8080; }
+.okmsg { color: var(--acc); }
+.inline { display: inline; }
+.subjrow h2 { font-size: 16px; }

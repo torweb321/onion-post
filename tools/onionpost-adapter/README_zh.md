@@ -2,7 +2,7 @@
 
 给已经运行的洋葱邮局（Postfix/Dovecot、Exim、自定义 SMTP 服务等）加一个轻量联邦适配器，让它在**不替换原有邮件系统**的前提下接入 Onion Post Federation v1。
 
-- 纯 Python 标准库 + 仓库自带 `fedcrypto.py`（Ed25519），无第三方依赖
+- 纯 Python 标准库 + 仓库自带 `fedcrypto.py`，Ed25519 使用成熟后端（`libsodium`、PyNaCl 或 `cryptography`）
 - 不修改原有邮件系统、不接管原有用户数据库
 - 适配器负责：节点身份/发现文档、种子目录上报/同步、出站签名、入站验签/策略/限速/去重、转发给原有 SMTP
 - 原有 MTA 继续负责：邮箱存储、用户认证、Webmail、IMAP/POP3、本地投递和队列重试
@@ -29,7 +29,7 @@
 ## 文件
 
 - `adapter.py`：适配器主程序（`--serve` 同时运行 HTTP 发现、入站 SMTP、出站中继和后台 worker）
-- `fedcrypto.py`：纯 Python Ed25519（与主项目一致）
+- `fedcrypto.py`：通过 libsodium / PyNaCl / cryptography 实现 Ed25519（与主项目一致，不再使用自写密码学）
 - `adapter.example.json`：配置示例
 - `onionpost-adapter.service.example`：systemd 服务示例
 

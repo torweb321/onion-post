@@ -5,7 +5,7 @@
 #   --keep-data           保留邮件数据（mail.db*、attachments/、oneshots/），删除配置与密钥
 #   --keep-keys           保留密钥、配置与邮件数据（只停止服务并清理日志/缓存/pid，便于稍后重新启动）
 #   --no-backup           不自动创建卸载前备份
-#   --purge-backups       删除 ~/onion-backups 下所有 onionpost-*.tar.gz 备份（不自动新建备份）
+#   --purge-backups       删除 ~/onion-backups 下所有 onionpost-*.tar.gz* 备份（不自动新建备份）
 #   --keep-boot           保留 Termux:Boot 开机自启脚本
 #   --remove-boot         强制删除 ~/.termux/boot/onionpost.sh（即使不是指向本目录）
 #   --remove-cron         删除用户 crontab 中引用本目录 start.sh 的启动项
@@ -26,7 +26,7 @@ Onion Post（洋葱驿站）一键卸载脚本（Termux / Linux / macOS）
   --keep-data           保留邮件数据（mail.db*、attachments/、oneshots/），删除配置与密钥
   --keep-keys           保留密钥、配置与邮件数据（只停止服务并清理日志/缓存/pid，便于稍后重新启动）
   --no-backup           不自动创建卸载前备份
-  --purge-backups       删除 ~/onion-backups 下所有 onionpost-*.tar.gz 备份（不自动新建备份）
+  --purge-backups       删除 ~/onion-backups 下所有 onionpost-*.tar.gz* 备份（不自动新建备份）
   --keep-boot           保留 Termux:Boot 开机自启脚本
   --remove-boot         强制删除 ~/.termux/boot/onionpost.sh（即使不是指向本目录）
   --remove-cron         删除用户 crontab 中引用本目录 start.sh 的启动项
@@ -396,12 +396,15 @@ make_backup() {
     printf '%s\n' "$out" >&2
     exit 1
   fi
-  BACKUP_ARCHIVE="$(printf '%s\n' "$out" | tail -n 1)"
+  local files
+  files="$(printf '%s\n' "$out" | grep -E '^/' || true)"
+  BACKUP_ARCHIVE="$(printf '%s\n' "$files" | head -n 1)"
   if [ -z "$BACKUP_ARCHIVE" ] || [ ! -s "$BACKUP_ARCHIVE" ]; then
     echo "错误: 备份文件未生成，已中止卸载。" >&2
     exit 1
   fi
-  echo "    备份已保存: $BACKUP_ARCHIVE"
+  echo "    备份已保存:"
+  printf '%s\n' "$files" | sed 's/^/      /'
 }
 
 do_unannounce() {
@@ -456,18 +459,18 @@ do_unannounce() {
 purge_backups() {
   [ "$PURGE_BACKUPS" = "1" ] || return 0
   if [ "$DRY_RUN" = "1" ]; then
-    echo "    [dry-run] 删除 $BACKUP_DIR/onionpost-*.tar.gz"
+    echo "    [dry-run] 删除 $BACKUP_DIR/onionpost-*.tar.gz*"
     return 0
   fi
   PURGE_FILES=()
   shopt -s nullglob
-  PURGE_FILES=("$BACKUP_DIR"/onionpost-*.tar.gz)
+  PURGE_FILES=("$BACKUP_DIR"/onionpost-*.tar.gz*)
   shopt -u nullglob
   if [ "${#PURGE_FILES[@]}" -gt 0 ]; then
     rm -f "${PURGE_FILES[@]}"
-    echo "==> 已删除 ${#PURGE_FILES[@]} 份备份（$BACKUP_DIR/onionpost-*.tar.gz）"
+    echo "==> 已删除 ${#PURGE_FILES[@]} 份备份（$BACKUP_DIR/onionpost-*.tar.gz*）"
   else
-    echo "==> 未找到可删除的备份（$BACKUP_DIR/onionpost-*.tar.gz）"
+    echo "==> 未找到可删除的备份（$BACKUP_DIR/onionpost-*.tar.gz*）"
   fi
   rmdir "$BACKUP_DIR" 2>/dev/null || true
 }
@@ -504,11 +507,11 @@ else
 fi
 echo "  保留源码与 git 仓库: $BASE（mail.py、static/、docs/、.git/、uninstall.sh 等）"
 if [ "$PURGE_BACKUPS" = "1" ]; then
-  echo "  删除已有备份: $BACKUP_DIR/onionpost-*.tar.gz（不创建新备份）"
+  echo "  删除已有备份: $BACKUP_DIR/onionpost-*.tar.gz*（不创建新备份）"
 elif [ "$NO_BACKUP" = "1" ]; then
   echo "  不创建卸载前备份"
 else
-  echo "  卸载前备份: $BACKUP_DIR/onionpost-<时间>.tar.gz"
+  echo "  卸载前备份: $BACKUP_DIR/onionpost-data-<时间>.tar.gz.age 与 onionpost-keys-<时间>.tar.gz.age"
 fi
 if [ -f "$BOOT_FILE" ]; then
   if [ "$KEEP_BOOT" = "1" ]; then
@@ -599,7 +602,7 @@ elif [ "$KEEP_KEYS" != "1" ] && [ "$NO_UNANNOUNCE" != "1" ]; then
   echo " 其他节点若仍保留本节点为 peer，可在对方 /peers 页面手工移除，或等待失联 30 天自动清理。"
 fi
 if [ "$PURGE_BACKUPS" = "1" ]; then
-  echo " 已按 --purge-backups 清理 $BACKUP_DIR/onionpost-*.tar.gz"
+  echo " 已按 --purge-backups 清理 $BACKUP_DIR/onionpost-*.tar.gz*"
 fi
 echo " 源码目录保留: $BASE"
 echo "----------------------------------------"

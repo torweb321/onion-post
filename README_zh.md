@@ -264,15 +264,21 @@ SEED_ONION=<种子洋葱地址> TOR_SOCKS_PORT=9050 bash sync-directory.sh --out
 ## 备份与恢复
 
 ```bash
-bash backup.sh ~/onion-backups        # 备份数据库、附件、hs/ 隐藏服务密钥、fed/ 联邦密钥、config.env、peers.json、admin.txt 等
-bash restore.sh <备份.tar.gz> --force  # 恢复前会自动备份当前数据并短暂停止服务
+bash backup.sh ~/onion-backups        # 生成分开的 age 加密数据包和密钥包（不落盘明文 tar）
+bash restore.sh <解密合并后的备份.tar.gz> --force  # 恢复前会自动备份当前数据并短暂停止服务
 ```
 
-`watchdog.sh` 每天自动运行一次 `backup.sh`，保留最近 10 份备份。如果 `backup-recipient.txt` 里配置了 `age` 公钥，`backup.sh` 还会生成加密副本到 `/sdcard/onion-backups/onionpost-latest.tar.gz.age`（Termux）；电脑端 `tools/backup-sync.sh` 通过 ADB 拉取，并且只把加密文件推送到私有备份仓库。`age` 私钥必须离线保存，不要放进仓库或节点目录：
+`watchdog.sh` 每天自动运行一次 `backup.sh`，保留最近 10 份数据和密钥备份。备份拆成两份 age 加密包：`onionpost-data-*.tar.gz.age`（数据库、附件、脚本）和 `onionpost-keys-*.tar.gz.age`（隐藏服务密钥、联邦密钥、会话密钥、配置、管理员列表）。加密在写入时完成，`~/onion-backups/` 不留下明文 tar 包；`backup-recipient.txt` 和 `backup-keys-recipient.txt` 分别保存两把公钥。Termux 上还会把最新加密文件发布到 `/sdcard/onion-backups/`；电脑端 `tools/backup-sync.sh` 通过 ADB 拉取，只把加密文件推送到私有备份仓库。两把 `age` 私钥都必须离线保存，不要放进仓库或节点目录。恢复：
 
 ```bash
-age -d -i <age.key> onionpost-latest.tar.gz.age > onionpost.tar.gz
+age -d -i <data.age.key> backups/onionpost-data-latest.tar.gz.age > data.tar.gz
+age -d -i <keys.age.key> backups/onionpost-keys-latest.tar.gz.age > keys.tar.gz
+mkdir restore && tar xzf data.tar.gz -C restore && tar xzf keys.tar.gz -C restore
+tar czf onionpost-restore.tar.gz -C restore .
+bash restore.sh onionpost-restore.tar.gz --force
 ```
+
+完整威胁模型、密码/恢复码哈希、Ed25519 迁移计划和 Android/Termux 安全基线见 [docs/SECURITY_zh.md](docs/SECURITY_zh.md)。
 
 **务必离线备份 `hs/`（决定 `.onion` 地址）和 `fed/key.json`（联邦身份）**，丢失后地址和节点身份无法恢复。
 

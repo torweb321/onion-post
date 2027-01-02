@@ -2,7 +2,7 @@
 
 A lightweight federation adapter for an existing onion mail service (Postfix/Dovecot, Exim, custom SMTP server, etc.) so it can join Onion Post Federation v1 **without replacing its mail stack**.
 
-- Pure Python standard library + bundled `fedcrypto.py` (Ed25519), zero third-party dependencies
+- Pure Python standard library + bundled `fedcrypto.py`, which uses a vetted Ed25519 backend (`libsodium`, PyNaCl or `cryptography`)
 - Does not modify or replace your existing mail server or user database
 - Adapter responsibilities: node identity/discovery document, seed directory announce/sync, outbound signing, inbound signature verification/policy/rate-limit/dedup, forwarding to the existing SMTP server
 - Existing MTA keeps handling: mailboxes, user auth, webmail, IMAP/POP3, local delivery and queue retries
@@ -29,7 +29,7 @@ The adapter handles **federated mail only**: inbound port 2526 only accepts mess
 ## Files
 
 - `adapter.py`: adapter main program (`--serve` runs discovery HTTP, inbound SMTP, outbound relay and background worker)
-- `fedcrypto.py`: pure-Python Ed25519 (same as the main project)
+- `fedcrypto.py`: Ed25519 via libsodium / PyNaCl / cryptography (same as the main project; no custom crypto)
 - `adapter.example.json`: example config
 - `onionpost-adapter.service.example`: example systemd unit
 

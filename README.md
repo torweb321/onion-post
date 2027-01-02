@@ -264,15 +264,21 @@ The script skips rewriting/committing `nodes.json` when the node list has not ch
 ## Backup and restore
 
 ```bash
-bash backup.sh ~/onion-backups        # backs up DB, attachments, hs/ keys, fed/ keys, config.env, peers.json, admin.txt, etc.
-bash restore.sh <backup.tar.gz> --force  # backs up current data first and briefly stops services
+bash backup.sh ~/onion-backups        # writes split age-encrypted data and keys archives (no plaintext tar)
+bash restore.sh <decrypted-combined.tar.gz> --force  # backs up current data first and briefly stops services
 ```
 
-`watchdog.sh` runs `backup.sh` once per day and keeps the latest 10 archives. If `backup-recipient.txt` contains an `age` public key, `backup.sh` also writes an encrypted copy to `/sdcard/onion-backups/onionpost-latest.tar.gz.age` (Termux); `tools/backup-sync.sh` on a computer pulls it over ADB and pushes only the encrypted file to a private backup repository. Keep the `age` private key offline, never in the repository or node directory:
+`watchdog.sh` runs `backup.sh` once per day and keeps the latest 10 data/key archives. Backups are split into two age-encrypted archives: `onionpost-data-*.tar.gz.age` (database, attachments, scripts) and `onionpost-keys-*.tar.gz.age` (hidden-service keys, federation key, session key, config, admin list). Encryption happens while writing, so no plaintext tar archive is left in `~/onion-backups/`; `backup-recipient.txt` and `backup-keys-recipient.txt` hold the two public keys. On Termux the latest encrypted files are also published to `/sdcard/onion-backups/`; `tools/backup-sync.sh` on a computer pulls them over ADB and pushes only encrypted files to a private backup repository. Keep both `age` private keys offline, never in the repository or node directory. Restore:
 
 ```bash
-age -d -i <age.key> onionpost-latest.tar.gz.age > onionpost.tar.gz
+age -d -i <data.age.key> backups/onionpost-data-latest.tar.gz.age > data.tar.gz
+age -d -i <keys.age.key> backups/onionpost-keys-latest.tar.gz.age > keys.tar.gz
+mkdir restore && tar xzf data.tar.gz -C restore && tar xzf keys.tar.gz -C restore
+tar czf onionpost-restore.tar.gz -C restore .
+bash restore.sh onionpost-restore.tar.gz --force
 ```
+
+See [docs/SECURITY.md](docs/SECURITY.md) for the full threat model, password/recovery-code hashing, Ed25519 migration plan and Android/Termux security baseline.
 
 **Always back up `hs/` (determines the `.onion` address) and `fed/key.json` (federation identity) offline** — they cannot be recovered if lost.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Onion Post 电脑端备份同步：从手机 ADB 拉取 age 加密备份并推送到私有备份仓库
+# Onion Post 电脑端备份同步：从手机 ADB 拉取 age 加密的数据/密钥备份并推送到私有备份仓库
 set -euo pipefail
 
 BASE="$(cd "$(dirname "$0")/.." && pwd)"
@@ -21,10 +21,12 @@ if [ -z "$DEV" ]; then
   exit 0
 fi
 
-PHONE_BACKUP="${PHONE_BACKUP:-/sdcard/onion-backups/onionpost-latest.tar.gz.age}"
+PHONE_DATA="${PHONE_DATA:-/sdcard/onion-backups/onionpost-data-latest.tar.gz.age}"
+PHONE_KEYS="${PHONE_KEYS:-/sdcard/onion-backups/onionpost-keys-latest.tar.gz.age}"
 REPO="${MAILSBACK_REPO:-$HOME/mailsback}"
 REMOTE="${MAILSBACK_URL:-https://github.com/torweb321/mailsback.git}"
-AGE_KEY="${BACKUP_AGE_KEY:-$HOME/.config/onionpost-backup/age.key}"
+DATA_KEY="${BACKUP_DATA_KEY:-$HOME/.config/onionpost-backup/age.key}"
+KEYS_KEY="${BACKUP_KEYS_KEY:-$HOME/.config/onionpost-backup/keys.age.key}"
 AGE_BIN="${AGE_BIN:-$(command -v age 2>/dev/null || true)}"
 if [ -z "$AGE_BIN" ] && [ -x "$HOME/.local/bin/age" ]; then
   AGE_BIN="$HOME/.local/bin/age"
@@ -45,26 +47,35 @@ cleanup() {
   fi
 }
 trap cleanup EXIT
-ENC="$TMP/onionpost-latest.tar.gz.age"
 
-if ! "$ADB" -s "$DEV" pull "$PHONE_BACKUP" "$ENC" >/dev/null 2>&1; then
-  echo "$(date '+%F %T') no encrypted backup on phone yet"
+DATA_ENC="$TMP/onionpost-data-latest.tar.gz.age"
+KEYS_ENC="$TMP/onionpost-keys-latest.tar.gz.age"
+if ! "$ADB" -s "$DEV" pull "$PHONE_DATA" "$DATA_ENC" >/dev/null 2>&1 \
+   || ! "$ADB" -s "$DEV" pull "$PHONE_KEYS" "$KEYS_ENC" >/dev/null 2>&1; then
+  echo "$(date '+%F %T') split encrypted backups not found on phone yet"
   exit 0
 fi
-if [ ! -s "$ENC" ]; then
-  echo "$(date '+%F %T') pulled empty backup; skipping"
-  exit 1
-fi
-if ! LC_ALL=C head -n 1 "$ENC" | grep -qx 'age-encryption.org/v1'; then
-  echo "$(date '+%F %T') pulled file is not an age-encrypted backup; refusing to upload"
-  exit 1
-fi
-if [ -n "$AGE_BIN" ] && [ -x "$AGE_BIN" ] && [ -f "$AGE_KEY" ]; then
-  if ! "$AGE_BIN" -d -i "$AGE_KEY" "$ENC" | tar tzf - >/dev/null 2>&1; then
-    echo "$(date '+%F %T') backup decrypt/archive verification failed"
+
+for pair in "data:$DATA_ENC:$DATA_KEY" "keys:$KEYS_ENC:$KEYS_KEY"; do
+  label="${pair%%:*}"
+  rest="${pair#*:}"
+  file="${rest%%:*}"
+  key="${rest#*:}"
+  if [ ! -s "$file" ]; then
+    echo "$(date '+%F %T') pulled empty $label backup; skipping"
     exit 1
   fi
-fi
+  if ! LC_ALL=C head -n 1 "$file" | grep -qx 'age-encryption.org/v1'; then
+    echo "$(date '+%F %T') $label file is not an age-encrypted backup; refusing to upload"
+    exit 1
+  fi
+  if [ -n "$AGE_BIN" ] && [ -x "$AGE_BIN" ] && [ -f "$key" ]; then
+    if ! "$AGE_BIN" -d -i "$key" "$file" | tar tzf - >/dev/null 2>&1; then
+      echo "$(date '+%F %T') $label backup decrypt/archive verification failed"
+      exit 1
+    fi
+  fi
+done
 
 export GIT_TERMINAL_PROMPT=0
 
@@ -83,12 +94,18 @@ else
 fi
 
 mkdir -p "$REPO/backups"
-if [ -f "$REPO/backups/onionpost-latest.tar.gz.age" ] && cmp -s "$ENC" "$REPO/backups/onionpost-latest.tar.gz.age"; then
-  echo "$(date '+%F %T') backup unchanged"
+DATA_OUT="$REPO/backups/onionpost-data-latest.tar.gz.age"
+KEYS_OUT="$REPO/backups/onionpost-keys-latest.tar.gz.age"
+if [ -f "$DATA_OUT" ] && [ -f "$KEYS_OUT" ] \
+   && cmp -s "$DATA_ENC" "$DATA_OUT" && cmp -s "$KEYS_ENC" "$KEYS_OUT" \
+   && [ ! -f "$REPO/backups/onionpost-latest.tar.gz.age" ]; then
+  echo "$(date '+%F %T') backups unchanged"
   exit 0
 fi
-cp "$ENC" "$REPO/backups/onionpost-latest.tar.gz.age"
-chmod 600 "$REPO/backups/onionpost-latest.tar.gz.age"
+cp "$DATA_ENC" "$DATA_OUT"
+cp "$KEYS_ENC" "$KEYS_OUT"
+chmod 600 "$DATA_OUT" "$KEYS_OUT"
+rm -f "$REPO/backups/onionpost-latest.tar.gz.age"
 
 if [ ! -f "$REPO/.gitignore" ]; then
   cat > "$REPO/.gitignore" <<'EOF'
@@ -113,25 +130,28 @@ torrc*
 mail.py
 EOF
 fi
-if [ ! -f "$REPO/README.md" ]; then
-  cat > "$REPO/README.md" <<'EOF'
+cat > "$REPO/README.md" <<'EOF'
 # Onion Post encrypted backups
 
 This private repository stores only client-side age-encrypted backups of the Onion Post node.
+Data and node/application secrets are encrypted to separate age keys.
 Never commit unencrypted backups, private keys, tokens, or node configuration.
 
-- Latest backup: `backups/onionpost-latest.tar.gz.age`
-- Decrypt (keep the age private key offline):
-  `age -d -i /path/to/age.key backups/onionpost-latest.tar.gz.age > onionpost.tar.gz`
-- Restore on a node checkout:
-  `bash restore.sh onionpost.tar.gz --force`
+- Latest data backup: `backups/onionpost-data-latest.tar.gz.age`
+- Latest keys/config backup: `backups/onionpost-keys-latest.tar.gz.age`
+- Decrypt (keep both age private keys offline):
+  `age -d -i /path/to/data.age.key backups/onionpost-data-latest.tar.gz.age > data.tar.gz`
+  `age -d -i /path/to/keys.age.key backups/onionpost-keys-latest.tar.gz.age > keys.tar.gz`
+- Combine and restore on a node checkout:
+  `mkdir restore && tar xzf data.tar.gz -C restore && tar xzf keys.tar.gz -C restore`
+  `tar czf onionpost-restore.tar.gz -C restore .`
+  `bash restore.sh onionpost-restore.tar.gz --force`
 EOF
-fi
-git add .gitignore README.md backups/onionpost-latest.tar.gz.age
+git add -A backups .gitignore README.md
 if git diff --cached --quiet; then
-  echo "$(date '+%F %T') backup unchanged"
+  echo "$(date '+%F %T') backups unchanged"
   exit 0
 fi
-git commit -m "Update encrypted backup $(date -u '+%Y-%m-%dT%H:%M:%SZ')" >/dev/null
+git commit -m "Update encrypted backups $(date -u '+%Y-%m-%dT%H:%M:%SZ')" >/dev/null
 git push -u origin main >/dev/null 2>&1
-echo "$(date '+%F %T') encrypted backup uploaded ($(wc -c < "$REPO/backups/onionpost-latest.tar.gz.age") bytes)"
+echo "$(date '+%F %T') encrypted data+keys backups uploaded ($(wc -c < "$DATA_OUT") + $(wc -c < "$KEYS_OUT") bytes)"

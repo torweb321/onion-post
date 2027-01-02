@@ -35,5 +35,6 @@ onion-backups/
 .backupsynctime
 .notify_state.json
 backup-recipient.txt
+backup-keys-recipient.txt
 nodes.local.json
 tools/onionpost-adapter/adapter.json

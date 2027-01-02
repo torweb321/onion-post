@@ -4,6 +4,7 @@ set -euo pipefail
 BASE="$(cd "$(dirname "$0")" && pwd)"
 if [ "${1:-}" = "" ] || [ "${2:-}" != "--force" ]; then
   echo "用法: $0 <backup.tar.gz> --force"
+  echo "加密备份需先用 age 解密数据/密钥两份并合并为 tar.gz。"
   echo "恢复前会自动备份当前数据，并短暂停止 mail.py。"
   exit 2
 fi

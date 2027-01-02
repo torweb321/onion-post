@@ -340,9 +340,9 @@ fi
 
 # ---------- 依赖 ----------
 if [ "$TERMUX" = "1" ] && [ "$SKIP_DEPS" != "1" ]; then
-  echo "==> 安装依赖（python / tor / curl / termux-tools / snowflake-client）..."
+  echo "==> 安装依赖（python / tor / curl / age / libsodium / termux-tools / snowflake-client）..."
   pkg update -y >/dev/null 2>&1 || true
-  if ! pkg install -y python tor curl termux-tools snowflake-client; then
+  if ! pkg install -y python tor curl age libsodium termux-tools snowflake-client; then
     echo "依赖安装失败，请检查网络后重试。" >&2
     exit 1
   fi

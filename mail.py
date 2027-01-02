@@ -50,6 +50,12 @@ _load_config_env()
 DB = os.path.join(BASE, "mail.db")
 KEY_FILE = os.path.join(BASE, "session.key")
 ITER = 150000
+LEGACY_ITER = ITER
+SCRYPT_N = 2 ** 15
+SCRYPT_R = 8
+SCRYPT_P = 1
+SCRYPT_DKLEN = 32
+SCRYPT_MAXMEM = 64 * 1024 * 1024
 TTL = 30 * 24 * 3600
 HOST, PORT = "127.0.0.1", int(os.environ.get("MAIL_PORT", "8100"))
 MAX_BODY = 20000
@@ -165,7 +171,7 @@ TR = {
     "注册太频繁，请稍后再试": "Too many registrations, try again later",
     "账号已创建。请立即离线保存以下 8 个恢复码，它们不会再次显示；每个恢复码只能使用一次。": "Account created. Save these 8 recovery codes offline right now; they will not be shown again, and each code works only once.",
     "进入邮箱": "Go to mailbox",
-    "恢复码，如 ABCD-1234": "Recovery code, e.g. ABCD-1234",
+    "恢复码，如 ABCD-EFGH-IJKL-MNOP": "Recovery code, e.g. ABCD-EFGH-IJKL-MNOP",
     "新密码（至少 8 位）": "New password (at least 8 characters)",
     "重置密码": "Reset password",
     "没有恢复码？无法找回：匿名邮箱无手机号/备用邮箱。": "No recovery code? Then it can't be recovered: this anonymous mailbox has no phone number or backup email.",
@@ -229,6 +235,7 @@ TR = {
     "尚未发布公钥": "No public key published yet",
     "PGP 状态：": "PGP status: ",
     "私钥只保存在你的浏览器 localStorage 中（由口令加密），不会上传到服务器；服务器只保存公钥。": "Your private key stays in your browser's localStorage (encrypted with your passphrase) and is never uploaded; the server stores only your public key.",
+    "浏览器 PGP 由本节点提供 JavaScript：节点被入侵、页面被注入脚本或浏览器被控制时，私钥和明文可能泄露。高敏感场景请使用外部 PGP 客户端并在本地保存私钥。": "Browser PGP runs JavaScript served by this node: if the node is compromised, the page is injected, or the browser is controlled, your key and plaintext can leak. For high-risk use, use an external PGP client with local key storage.",
     "粘贴 ASCII-armored PGP 公钥": "Paste ASCII-armored PGP public key",
     "保存公钥": "Save public key",
     "在浏览器生成 OpenPGP 密钥对": "Generate OpenPGP key pair in browser",
@@ -1820,18 +1827,52 @@ def skey():
     return k
 
 
+def _scrypt_hex(secret, salt_hex, n=SCRYPT_N, r=SCRYPT_R, p=SCRYPT_P, dklen=SCRYPT_DKLEN):
+    maxmem = max(SCRYPT_MAXMEM, 128 * r * n * 2)
+    return hashlib.scrypt(secret.encode("utf-8"), salt=bytes.fromhex(salt_hex),
+                          n=n, r=r, p=p, maxmem=maxmem, dklen=dklen).hex()
+
+
 def hash_pw(pw, salt=None):
     salt = salt or secrets.token_hex(16)
-    d = hashlib.pbkdf2_hmac("sha256", pw.encode(), bytes.fromhex(salt), ITER).hex()
-    return salt, d
+    d = _scrypt_hex(pw, salt)
+    return salt, f"scrypt${SCRYPT_N}${SCRYPT_R}${SCRYPT_P}${d}"
+
+
+def _verify_pw_hash(pw, salt, stored):
+    if stored.startswith("scrypt$"):
+        parts = stored.split("$")
+        if len(parts) != 5:
+            return False
+        _, n, r, p, digest = parts
+        try:
+            n, r, p = int(n), int(r), int(p)
+            bytes.fromhex(salt)
+            bytes.fromhex(digest)
+        except Exception:
+            return False
+        try:
+            d = _scrypt_hex(pw, salt, n=n, r=r, p=p, dklen=len(bytes.fromhex(digest)))
+        except Exception:
+            return False
+        return hmac.compare_digest(d, digest)
+    try:
+        d = hashlib.pbkdf2_hmac("sha256", pw.encode("utf-8"),
+                                bytes.fromhex(salt), LEGACY_ITER).hex()
+    except Exception:
+        return False
+    return hmac.compare_digest(d, stored)
 
 
 def pw_matches(name, pw):
     row = q("SELECT salt, hash, status FROM users WHERE name=?", (name,), one=True)
     if not row:
         return False, False
-    _, d = hash_pw(pw, row["salt"])
-    return hmac.compare_digest(d, row["hash"]), int(row["status"] or 0) == 1
+    ok = _verify_pw_hash(pw, row["salt"], row["hash"])
+    if ok and not row["hash"].startswith("scrypt$"):
+        salt, h = hash_pw(pw)
+        q("UPDATE users SET salt=?, hash=? WHERE name=?", (salt, h, name))
+    return ok, int(row["status"] or 0) == 1
 
 
 def check_pw(name, pw):
@@ -2076,16 +2117,42 @@ def send_welcome_message(name):
            message_size(subject, body)))
 
 
+def _norm_recovery(code):
+    return (code or "").strip().replace("-", "").replace(" ", "").upper()
+
+
 def gen_recovery_codes(n=8):
     codes = []
     for _ in range(n):
-        raw = secrets.token_hex(4).upper()
-        codes.append(raw[:4] + "-" + raw[4:])
+        raw = secrets.token_hex(16).upper()
+        codes.append("-".join(raw[i:i + 4] for i in range(0, len(raw), 4)))
     return codes
 
 
-def _hash_recovery(code):
-    return hashlib.sha256(("onionpost-recovery:" + code.strip().replace("-", "").upper()).encode()).hexdigest()
+def _hash_recovery(code, salt=None):
+    salt = salt or secrets.token_hex(16)
+    digest = _scrypt_hex("onionpost-recovery:" + _norm_recovery(code), salt)
+    return f"scrypt${SCRYPT_N}${SCRYPT_R}${SCRYPT_P}${salt}${digest}"
+
+
+def _verify_recovery_hash(code, stored):
+    if stored.startswith("scrypt$"):
+        parts = stored.split("$")
+        if len(parts) != 6:
+            return False
+        _, n, r, p, salt, digest = parts
+        try:
+            n, r, p = int(n), int(r), int(p)
+            bytes.fromhex(salt)
+            bytes.fromhex(digest)
+            d = _scrypt_hex("onionpost-recovery:" + _norm_recovery(code),
+                            salt, n=n, r=r, p=p,
+                            dklen=len(bytes.fromhex(digest)))
+        except Exception:
+            return False
+        return hmac.compare_digest(d, digest)
+    h = hashlib.sha256(("onionpost-recovery:" + _norm_recovery(code)).encode()).hexdigest()
+    return hmac.compare_digest(h, stored)
 
 
 def save_recovery_codes(name, codes):
@@ -2101,11 +2168,13 @@ def check_recovery_code(name, code):
         hashes = json.loads(row["recovery_codes"] or "[]")
     except Exception:
         hashes = []
-    h = _hash_recovery(code or "")
-    if h in hashes:
-        hashes.remove(h)
-        q("UPDATE users SET recovery_codes=? WHERE name=?", (json.dumps(hashes), name))
-        return True
+    if not _norm_recovery(code):
+        return False
+    for i, stored in enumerate(hashes):
+        if _verify_recovery_hash(code, stored):
+            hashes.pop(i)
+            q("UPDATE users SET recovery_codes=? WHERE name=?", (json.dumps(hashes), name))
+            return True
     return False
 
 
@@ -2809,12 +2878,25 @@ class Handler(BaseHTTPRequestHandler):
         print("[mail] %s - %s" % (self.address_string(), fmt % args), flush=True)
 
     # ---- 响应工具 ----
+    def _security_headers(self):
+        self.send_header("Content-Security-Policy",
+                         "default-src 'self'; img-src 'self' data: blob:; "
+                         "style-src 'self' 'unsafe-inline'; "
+                         "script-src 'self' 'unsafe-inline'; "
+                         "connect-src 'self'; font-src 'self'; "
+                         "object-src 'none'; base-uri 'none'; "
+                         "frame-ancestors 'none'; form-action 'self'")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Frame-Options", "DENY")
+
     def send(self, body, code=200, cookie=None, ctype="text/html; charset=utf-8"):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
         self.send_header("Pragma", "no-cache")
+        self._security_headers()
         cookie = cookie or getattr(self, "_lang_cookie", None)
         if cookie:
             self.send_header("Set-Cookie", cookie)
@@ -2826,6 +2908,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
+        self._security_headers()
         self.send_header("Content-Disposition",
                          "attachment; filename*=UTF-8''" + urllib.parse.quote(filename))
         self.end_headers()
@@ -3866,6 +3949,7 @@ class Handler(BaseHTTPRequestHandler):
         pub = row["pubkey"] if row else ""
         form = ('<p class="muted">' + html.escape(t("PGP 状态：")) + html.escape(status) + '</p>'
                 f'<p class="muted">{html.escape(t("私钥只保存在你的浏览器 localStorage 中（由口令加密），不会上传到服务器；服务器只保存公钥。"))}</p>'
+                f'<p class="muted">{html.escape(t("浏览器 PGP 由本节点提供 JavaScript：节点被入侵、页面被注入脚本或浏览器被控制时，私钥和明文可能泄露。高敏感场景请使用外部 PGP 客户端并在本地保存私钥。"))}</p>'
                 '<form method="post" action="/pgp">'
                 f'<input type="hidden" name="c" value="{csrf_for(u)}">'
                 f'<textarea name="pubkey" placeholder="{html.escape(t("粘贴 ASCII-armored PGP 公钥"))}">{html.escape(pub)}</textarea>'
@@ -3972,7 +4056,7 @@ class Handler(BaseHTTPRequestHandler):
     def page_reset(self, error=""):
         body = ('<form method="post" action="/reset">'
                 f'<input type="text" name="u" placeholder="{html.escape(t("用户名"))}" autocapitalize="off" required>'
-                f'<input type="text" name="code" placeholder="{html.escape(t("恢复码，如 ABCD-1234"))}" autocapitalize="characters" required>'
+                f'<input type="text" name="code" placeholder="{html.escape(t("恢复码，如 ABCD-EFGH-IJKL-MNOP"))}" autocapitalize="characters" required>'
                 f'<input type="password" name="new" placeholder="{html.escape(t("新密码（至少 8 位）"))}" required>'
                 f'<button type="submit">{html.escape(t("重置密码"))}</button></form>'
                 f'<p class="muted">{html.escape(t("没有恢复码？无法找回：匿名邮箱无手机号/备用邮箱。"))}</p>')
@@ -5067,11 +5151,20 @@ class Handler(BaseHTTPRequestHandler):
             name = self.val(d, "u").strip().lower()
             code = self.val(d, "code")
             new = self.val(d, "new")
+            now = time.time()
+            rkey = "reset:" + name
+            fails = [t for t in LOGIN_FAILS.get(rkey, []) if now - t < LOGIN_WINDOW]
+            LOGIN_FAILS[rkey] = fails
+            if len(fails) >= LOGIN_MAX_FAILS:
+                return self.page_reset(t("尝试太多次，请稍后再试"))
             if len(new) < 8:
                 return self.page_reset(t("新密码至少 8 位"))
             if not name or not check_recovery_code(name, code):
+                fails.append(now)
+                LOGIN_FAILS[rkey] = fails
                 time.sleep(0.4)
                 return self.page_reset(t("用户名或恢复码不正确"))
+            LOGIN_FAILS.pop(rkey, None)
             salt, h = hash_pw(new)
             q("UPDATE users SET salt=?, hash=?, sess_ver=sess_ver+1 WHERE name=?", (salt, h, name))
             print(f"[mail] 用户通过恢复码重置密码: {name}", flush=True)
